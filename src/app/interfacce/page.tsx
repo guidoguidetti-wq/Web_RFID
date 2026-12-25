@@ -35,7 +35,7 @@ const defaultConfig: Config = {
 };
 
 const templateMap: Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, string> = {
-  products:   '/Templates/PRO_.csv',
+  products:   '/api/products/template',
   items:      '/Templates/EPC_.csv',
   checklists: '/Templates/CHK_.csv',
 };
@@ -226,7 +226,7 @@ export default function InterfaccePage() {
   const handleExportTemplate = (section: keyof Omit<Config, 'ftp' | 'cronIntervalSec'>) => {
     const a = document.createElement('a');
     a.href = templateMap[section];
-    a.download = templateMap[section].split('/').pop() || 'template.csv';
+    a.download = section === 'products' ? 'PRO_.csv' : (templateMap[section].split('/').pop() || 'template.csv');
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   };
 

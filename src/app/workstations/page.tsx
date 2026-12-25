@@ -10,7 +10,7 @@ type Row = Record<string, any>;
 const READERS = ['IMPINJ', 'CAEN', 'NORDICID'] as const;
 type Reader = (typeof READERS)[number];
 const CONNECTIONS: Record<Reader, { value: string; label: string }[]> = {
-  IMPINJ: [{ value: 'TCPIP', label: 'TCP/IP' }, { value: 'SERIAL', label: 'Serial' }],
+  IMPINJ: [{ value: 'TCPIP', label: 'TCP/IP' }],
   NORDICID: [{ value: 'TCPIP', label: 'TCP/IP' }, { value: 'SERIAL', label: 'Serial' }],
   CAEN: [{ value: 'SERIAL', label: 'Serial' }],
 };

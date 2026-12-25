@@ -63,6 +63,8 @@ async function importPRO(content: string): Promise<number> {
 
   for (const row of rows) {
     if (!row.product_id) continue;
+    // riga di intestazione del template
+    if (row.product_id.replace(/^\uFEFF/, '').toLowerCase() === 'product_id') continue;
 
     const cols = PROD_COLS.filter(c => row[c] !== undefined && row[c] !== '');
     if (!cols.includes('product_id')) cols.unshift('product_id');
