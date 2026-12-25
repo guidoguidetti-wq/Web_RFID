@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Logo from '@/components/Logo';
 import ThemeToggle from '@/components/ThemeToggle';
-import { filterNav, isActive, SIDEBAR_KEY, type NavItem } from './nav';
+import { filterNav, isActive, SECTIONS_KEY, SIDEBAR_KEY, type NavItem } from './nav';
 
 /** Pagine a schermo intero, senza barra laterale. */
 const BARE_PREFIXES = ['/login', '/qr', '/bett'];
@@ -64,10 +64,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [user, setUser] = useState<StoredUser | null>(null);
+  /** Sezioni del menù chiuse (per etichetta); persistite in localStorage. */
+  const [closed, setClosed] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(SIDEBAR_KEY) === 'collapsed');
+    try {
+      const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) || '[]');
+      if (Array.isArray(saved)) setClosed(new Set(saved));
+    } catch { /* ignore */ }
   }, []);
+
+  const toggleSection = (label: string) => {
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (next.has(label)) next.delete(label); else next.add(label);
+      localStorage.setItem(SECTIONS_KEY, JSON.stringify(Array.from(next)));
+      return next;
+    });
+  };
 
   useEffect(() => {
     try {
@@ -154,21 +169,40 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             {toggle}
           </div>
           <nav aria-label="Menù principale" className="flex-1 overflow-y-auto px-3 pb-4">
-            {sections.map((s, i) => (
-              <div key={i} className="mt-4 first:mt-1">
-                {s.label && (
-                  <div className="mb-1.5 px-3">
-                    <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{s.label}</p>
-                    {s.description && <p className="text-[11px] text-muted-foreground/70">{s.description}</p>}
-                  </div>
-                )}
-                <ul className="grid gap-0.5">
-                  {s.items.map((item) => (
-                    <NavLink key={item.href} item={item} pathname={pathname} />
-                  ))}
-                </ul>
-              </div>
-            ))}
+            {sections.map((s, i) => {
+              const hasActive = s.items.some((it) => isActive(it, pathname));
+              // La sezione della pagina corrente resta sempre aperta
+              const open = !s.label || hasActive || !closed.has(s.label);
+              return (
+                <div key={i} className="mt-3 first:mt-1">
+                  {s.label && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(s.label!)}
+                      aria-expanded={open}
+                      className="group/sec flex w-full items-start gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-sidebar-accent/40"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className={cn('block text-[11px] font-semibold tracking-wider uppercase', hasActive ? 'text-sidebar-primary' : 'text-muted-foreground')}>
+                          {s.label}
+                        </span>
+                        {s.description && <span className="block text-[11px] text-muted-foreground/70">{s.description}</span>}
+                      </span>
+                      <ChevronDown
+                        className={cn('mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform', !open && '-rotate-90')}
+                      />
+                    </button>
+                  )}
+                  {open && (
+                    <ul className={cn('grid gap-0.5', s.label && 'mt-0.5')}>
+                      {s.items.map((item) => (
+                        <NavLink key={item.href} item={item} pathname={pathname} />
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
           </nav>
           <div className="flex items-center gap-3 border-t border-sidebar-border p-3">
             {avatar}

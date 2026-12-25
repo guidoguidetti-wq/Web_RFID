@@ -12,6 +12,8 @@ import {
   Network,
   ShieldCheck,
   ScanLine,
+  UserCircle,
+  MonitorCog,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -56,8 +58,16 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    label: 'Controllo Accessi',
+    items: [{ href: '/persone', label: 'Persone', icon: UserCircle, fn: 'Persone' }],
+  },
+  {
     label: 'Importers ed Interfacce',
     items: [{ href: '/interfacce', label: 'Interfacce', icon: Network, fn: 'Interfacce' }],
+  },
+  {
+    label: 'Settings',
+    items: [{ href: '/workstations', label: 'Workstations', icon: MonitorCog }],
   },
   {
     label: 'Applicazioni Accessorie',
@@ -84,3 +94,4 @@ export function isActive(item: NavItem, pathname: string): boolean {
 }
 
 export const SIDEBAR_KEY = 'rfid_sidebar';
+export const SECTIONS_KEY = 'rfid_sidebar_sections';
