@@ -23,7 +23,6 @@ export default function ProductsLabelsPage() {
           <ArrowLeft size={16} /> Prodotti
         </button>
         <div className="h-4 w-px bg-gray-300" />
-        <img src="/RFID_System_Logo.png" alt="Logo" className="h-6 w-auto" />
         <Tag size={18} className="text-blue-600" />
         <h1 className="text-lg font-bold text-gray-800">Etichette Prodotti</h1>
       </div>

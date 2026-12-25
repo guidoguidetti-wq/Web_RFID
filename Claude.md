@@ -28,6 +28,9 @@ Il database contiene le seguenti tabelle principali:
     - **Zones:** Gestione completa della tabella `Zones`.
 
 ## Sviluppo
+- **UI shell:** `src/components/shell/AppShell.tsx` (barra laterale + topbar) avvolge tutte le pagine tranne `/login`, `/qr`, `/bett`. Le voci di menù sono in `src/components/shell/nav.ts` (filtrate per `users_functions`).
+- **Tema:** stile ripreso da DBP (palette navy/teal, Inter). Chiaro/scuro/sistema via `src/lib/theme.ts` + `ThemeToggle`. In `globals.css` la classe `.dark` rimappa le variabili Tailwind (grigi, tinte -50/-100/-200, `bg-white`), quindi le pagine con utility gray/white funzionano in entrambi i temi senza modifiche.
+- **Dashboard:** `/menu` (dati da `/api/dashboard`).
 È stato creato un componente riutilizzabile `ManagementTable` per uniformare l'interfaccia di gestione delle varie tabelle del DB.
 
 ## Comandi utili

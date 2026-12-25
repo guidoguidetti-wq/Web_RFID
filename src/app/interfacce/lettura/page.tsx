@@ -239,7 +239,7 @@ export default function LetturaPage() {
           <button
             onClick={exportCSV}
             disabled={items.length === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-gray-700 text-white rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-40"
+            className="flex items-center gap-2 px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-40"
           >
             <Download size={16} /> CSV
           </button>

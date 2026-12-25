@@ -307,7 +307,6 @@ export default function InventoriesPage() {
             <button onClick={() => router.push('/menu')} className="text-gray-600 hover:text-gray-800">
             <ArrowLeft size={24} />
             </button>
-            <img src="/RFID_System_Logo.png" alt="Logo" className="h-8 w-auto" />
             <h1 className="text-2xl font-bold text-gray-800">Inventari</h1>
         </div>
         <button 
@@ -511,7 +510,7 @@ export default function InventoriesPage() {
 
       {/* Close Inventory Modal */}
       {isCloseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
                 <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-red-50 rounded-t-xl">
                     <h3 className="text-lg font-bold text-red-800 flex items-center gap-2">
@@ -569,7 +568,7 @@ export default function InventoriesPage() {
 
       {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
             <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50 rounded-t-xl">
               <h3 className="text-lg font-bold text-gray-800">{isEditing ? 'Modifica Inventario' : 'Nuovo Inventario'}</h3>

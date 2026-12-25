@@ -234,7 +234,7 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
         <button
           onClick={() => runDelete({ filters })}
           disabled={pagination.total === 0 || deleting}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-red-800 text-white hover:bg-red-900 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-1 px-2 py-1 rounded bg-red-700 text-white hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
           title={activeFilters.length > 0 ? 'Elimina tutti i prodotti che soddisfano i filtri' : 'Nessun filtro attivo: elimina TUTTI i prodotti'}
         >
           <Trash2 size={12} /> {activeFilters.length > 0 ? `Elimina filtrati (${pagination.total})` : `Elimina tutti (${pagination.total})`}
@@ -338,7 +338,7 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
 
       {/* Modal for Adding/Editing Product */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[90vh] flex flex-col">
             <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50 rounded-t-xl">
               <h3 className="text-lg font-bold text-gray-800">{isEditing ? 'Modifica Prodotto' : 'Aggiungi Prodotto'}</h3>

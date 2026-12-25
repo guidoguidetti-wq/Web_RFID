@@ -130,7 +130,6 @@ export default function ItemsPage() {
       {/* Header */}
       <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg shadow border border-gray-200 mb-3">
         <div className="flex items-center gap-3">
-          <img src="/RFID_System_Logo.png" alt="Logo" className="h-6 w-auto" />
           <h1 className="text-xl font-bold text-gray-800">Items</h1>
         </div>
 
