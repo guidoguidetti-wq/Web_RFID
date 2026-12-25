@@ -28,10 +28,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { usr_name, usr_pwd, usr_def_place, usr_role } = await req.json();
+    const { usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone } = await req.json();
     const result = await query(
-      'INSERT INTO users (usr_name, usr_pwd, usr_def_place, usr_role) VALUES ($1, $2, $3, $4) RETURNING *',
-      [usr_name, usr_pwd, usr_def_place, usr_role]
+      'INSERT INTO users (usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null]
     );
     const newUser = result.rows[0];
     await syncUserFunctions(newUser.usr_id);
@@ -43,10 +43,10 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const { usr_id, usr_name, usr_pwd, usr_def_place, usr_role } = await req.json();
+    const { usr_id, usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone } = await req.json();
     const result = await query(
-      'UPDATE users SET usr_name = $1, usr_pwd = $2, usr_def_place = $3, usr_role = $4 WHERE usr_id = $5 RETURNING *',
-      [usr_name, usr_pwd, usr_def_place, usr_role, usr_id]
+      'UPDATE users SET usr_name = $1, usr_pwd = $2, usr_def_place = $3, usr_role = $4, usr_def_zone = $5 WHERE usr_id = $6 RETURNING *',
+      [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null, usr_id]
     );
     await syncUserFunctions(usr_id);
     return NextResponse.json(result.rows[0]);

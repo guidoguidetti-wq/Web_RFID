@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { query, pool } from '@/lib/db';
+import { getProductColumns, buildProductWhere, cascadeProducts } from '@/lib/products';
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,29 +9,9 @@ export async function GET(req: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '50');
     const offset = (page - 1) * limit;
 
-    // Build filter conditions
-    const filters: { [key: string]: string } = {};
-    const validColumns = ['product_id', 'fld01', 'fld02', 'fld03', 'fld04', 'fld05', 'fld06', 'fld07', 'fld08', 'fld09', 'fld10', 'fldd01', 'fldd02', 'fldd03', 'fldd04', 'fldd05'];
-
-    validColumns.forEach(col => {
-      const filterValue = searchParams.get(`filter_${col}`);
-      if (filterValue) {
-        filters[col] = filterValue;
-      }
-    });
-
-    // Build WHERE clause
-    const whereClauses: string[] = [];
-    const queryParams: any[] = [];
-    let paramIndex = 1;
-
-    Object.keys(filters).forEach(col => {
-      whereClauses.push(`"${col}"::text ILIKE $${paramIndex}`);
-      queryParams.push(`%${filters[col]}%`);
-      paramIndex++;
-    });
-
-    const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    const validColumns = await getProductColumns();
+    const { whereSQL, params: queryParams } = buildProductWhere(searchParams, validColumns);
+    const paramIndex = queryParams.length + 1;
 
     // Get total count with filters
     const countResult = await query(
@@ -125,24 +106,23 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const id = searchParams.get('id');
+  if (!id) {
+    return NextResponse.json({ error: 'ID mancante' }, { status: 400 });
+  }
+
+  const client = await pool.connect();
   try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ error: 'ID mancante' }, { status: 400 });
-    }
-
-    // Check for existing items
-    const itemsCheck = await query('SELECT count(*) as count FROM "Items" WHERE item_product_id = $1', [id]);
-    if (parseInt(itemsCheck.rows[0].count) > 0) {
-      return NextResponse.json({ error: 'Impossibile eliminare: esistono items collegati a questo prodotto.' }, { status: 400 });
-    }
-
-    await query('DELETE FROM "Products" WHERE product_id = $1', [id]);
-    return NextResponse.json({ success: true });
+    await client.query('BEGIN');
+    const counts = await cascadeProducts(client, [id], false);
+    await client.query('COMMIT');
+    return NextResponse.json({ success: true, ...counts });
   } catch (error) {
+    await client.query('ROLLBACK');
     console.error('Error deleting product:', error);
     return NextResponse.json({ error: 'Errore nella cancellazione prodotto' }, { status: 500 });
+  } finally {
+    client.release();
   }
 }

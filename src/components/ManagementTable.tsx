@@ -9,6 +9,12 @@ interface Column {
   type?: 'text' | 'password' | 'select';
   isId?: boolean;
   options?: { label: string; value: any }[];
+  /** Opzioni calcolate in base alla riga corrente (es. combo dipendenti) */
+  getOptions?: (row: any) => { label: string; value: any }[];
+  /** Chiavi da azzerare quando questo campo cambia */
+  resets?: string[];
+  /** Consente di lasciare il campo vuoto (select) */
+  allowEmpty?: boolean;
 }
 
 interface ExtraAction {
@@ -45,6 +51,32 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
       setLoading(false);
     }
   };
+
+  const optionsFor = (col: Column, row: any) =>
+    (col.getOptions ? col.getOptions(row || {}) : col.options) || [];
+
+  const applyChange = (row: any, col: Column, value: any) => {
+    const next = { ...row, [col.key]: value };
+    col.resets?.forEach(k => { next[k] = null; });
+    return next;
+  };
+
+  const renderSelect = (col: Column, row: any, setRow: (r: any) => void) => (
+    <select
+      className="w-full p-2 border border-blue-300 rounded"
+      value={row?.[col.key] ?? ''}
+      onChange={(e) => setRow(applyChange(row, col, e.target.value === '' ? null : e.target.value))}
+    >
+      <option value="" disabled={!col.allowEmpty}>
+        {col.allowEmpty ? '— Nessuno —' : `Seleziona ${col.label}`}
+      </option>
+      {optionsFor(col, row).map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  );
 
   const handleSave = async (item: any, isNew: boolean) => {
     try {
@@ -110,18 +142,7 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
                 {columns.map((col) => (
                   <td key={col.key} className="px-6 py-4">
                     {col.type === 'select' ? (
-                      <select
-                        className="w-full p-2 border border-blue-300 rounded"
-                        onChange={(e) => setNewItem({ ...newItem, [col.key]: e.target.value })}
-                        defaultValue=""
-                      >
-                        <option value="" disabled>Seleziona {col.label}</option>
-                        {col.options?.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                      renderSelect(col, newItem, setNewItem)
                     ) : (
                       <input
                         type={col.type || 'text'}
@@ -152,18 +173,7 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
                     {columns.map((col) => (
                       <td key={col.key} className="px-6 py-4">
                         {col.type === 'select' ? (
-                          <select
-                            className="w-full p-2 border border-blue-300 rounded"
-                            value={editingItem[col.key] || ''}
-                            onChange={(e) => setEditingItem({ ...editingItem, [col.key]: e.target.value })}
-                          >
-                            <option value="" disabled>Seleziona {col.label}</option>
-                            {col.options?.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                          renderSelect(col, editingItem, setEditingItem)
                         ) : (
                           <input
                             type={col.type || 'text'}
@@ -190,7 +200,7 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
                       <td key={col.key} className="px-6 py-4 text-sm text-gray-700">
                         {col.type === 'password' ? '********' : (
                           col.type === 'select' 
-                            ? col.options?.find(o => String(o.value) === String(item[col.key]))?.label || item[col.key]
+                            ? optionsFor(col, item).find(o => String(o.value) === String(item[col.key]))?.label || item[col.key]
                             : item[col.key]
                         )}
                       </td>

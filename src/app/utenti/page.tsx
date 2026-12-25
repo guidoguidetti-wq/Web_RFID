@@ -5,58 +5,55 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Settings, List } from 'lucide-react';
 
-interface Column {
-  key: string;
-  label: string;
-  type?: 'text' | 'password' | 'select';
-  isId?: boolean;
-  options?: { label: string; value: any }[];
-}
+interface Option { label: string; value: any }
 
 export default function UtentiPage() {
   const router = useRouter();
+  const [placeOptions, setPlaceOptions] = useState<Option[]>([]);
+  const [zones, setZones] = useState<any[]>([]);
 
-  const [columns, setColumns] = useState<Column[]>([
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [plRes, znRes] = await Promise.all([fetch('/api/places'), fetch('/api/zones')]);
+        if (plRes.ok) {
+          const places = await plRes.json();
+          setPlaceOptions((Array.isArray(places) ? places : []).map((p: any) => ({ label: p.place_name, value: p.place_id })));
+        }
+        if (znRes.ok) {
+          const z = await znRes.json();
+          setZones(Array.isArray(z) ? z : []);
+        }
+      } catch (error) {
+        console.error('Failed to fetch places/zones', error);
+      }
+    };
+    load();
+  }, []);
+
+  // Solo le zone il cui Default Place coincide con quello dell'utente
+  const zoneOptionsFor = (row: any): Option[] =>
+    zones
+      .filter(z => row?.usr_def_place && String(z.zone_def_place ?? '') === String(row.usr_def_place))
+      .map(z => ({ label: z.zone_name || z.zone_id, value: z.zone_id }));
+
+  const columns = [
     { key: 'usr_id', label: 'ID', isId: true },
     { key: 'usr_name', label: 'Username' },
-    { key: 'usr_pwd', label: 'Password', type: 'password' },
+    { key: 'usr_pwd', label: 'Password', type: 'password' as const },
     {
       key: 'usr_role',
       label: 'Ruolo',
-      type: 'select',
+      type: 'select' as const,
       options: [
         { label: 'Admin', value: 0 },
         { label: 'KeyUser', value: 1 },
         { label: 'User', value: 2 }
       ]
     },
-    { key: 'usr_def_place', label: 'Default Place', type: 'select', options: [] }
-  ]);
-
-  useEffect(() => {
-    const fetchPlaces = async () => {
-      try {
-        const res = await fetch('/api/places');
-        if (res.ok) {
-          const places = await res.json();
-          const placeOptions = places.map((p: any) => ({
-            label: p.place_name,
-            value: p.place_id
-          }));
-          setColumns(prev => prev.map(col => {
-            if (col.key === 'usr_def_place') {
-              return { ...col, options: placeOptions };
-            }
-            return col;
-          }));
-        }
-      } catch (error) {
-        console.error('Failed to fetch places', error);
-      }
-    };
-
-    fetchPlaces();
-  }, []);
+    { key: 'usr_def_place', label: 'Default Place', type: 'select' as const, options: placeOptions, resets: ['usr_def_zone'] },
+    { key: 'usr_def_zone', label: 'Default Zone', type: 'select' as const, getOptions: zoneOptionsFor, allowEmpty: true },
+  ];
 
   const extraActions = [
     {

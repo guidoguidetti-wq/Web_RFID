@@ -10,6 +10,7 @@ export default function ProductsPage() {
   const [products, setProducts] = useState([]);
   const [labels, setLabels] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [filters, setFilters] = useState<{ [key: string]: string }>({});
   const [pagination, setPagination] = useState({
@@ -50,6 +51,7 @@ export default function ProductsPage() {
       console.error("Failed to load products data", error);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }
 
@@ -63,7 +65,7 @@ export default function ProductsPage() {
     fetchProducts(1);
   }, []);
 
-  if (loading) return <div className="p-10 text-center text-gray-500">Caricamento prodotti...</div>;
+  if (loading && !loadedOnce) return <div className="p-10 text-center text-gray-500">Caricamento prodotti...</div>;
 
   return (
     <div className="min-h-screen bg-gray-50 p-4">

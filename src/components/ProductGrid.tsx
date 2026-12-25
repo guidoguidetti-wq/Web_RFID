@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Box, X, Plus, Save, Pencil, Trash2 } from 'lucide-react';
+import { Box, X, Save, Pencil, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 interface ProductLabel {
@@ -59,25 +59,98 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
     };
   }, []);
 
-  // Define strictly the columns for the Grid as requested
-  const gridFields = ['product_id', 'fld01', 'fld02', 'fld03', 'fldd01', 'fldd02'];
-
+  // Colonne della griglia: ID + tutti i campi definiti in Products_labels
   const columns = useMemo(() => {
-    return gridFields.map(field => {
-      const labelObj = labels.find(l => l.pr_fld === field);
-      const header = labelObj ? (labelObj.pr_lab || labelObj.pr_des || field) : (field === 'product_id' ? 'ID' : field);
-      return { key: field, label: header };
-    });
+    const fieldCols = labels
+      .filter(l => l.pr_fld && l.pr_fld !== 'product_id')
+      .map(l => ({ key: l.pr_fld, label: l.pr_lab || l.pr_des || l.pr_fld }));
+    return [{ key: 'product_id', label: 'ID' }, ...fieldCols];
   }, [labels]);
 
-  const formFields = useMemo(() => {
-    const desiredOrder = ['product_id', 'fld01', 'fld02', 'fld03', 'fldd01', 'fldd02'];
-    return desiredOrder.map(key => {
-       const labelObj = labels.find(l => l.pr_fld === key);
-       const label = labelObj ? (labelObj.pr_lab || labelObj.pr_des || key) : (key === 'product_id' ? 'ID Prodotto' : key);
-       return { key, label };
+  const formFields = useMemo(
+    () => columns.map(c => (c.key === 'product_id' ? { ...c, label: 'ID Prodotto' } : c)),
+    [columns]
+  );
+
+  // Selezione manuale (persistente tra le pagine)
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const pageIds: string[] = products.map(p => String(p.product_id));
+  const allPageSelected = pageIds.length > 0 && pageIds.every(id => selected.has(id));
+  const activeFilters = Object.keys(filters).filter(k => filters[k]);
+
+  const toggleOne = (id: string) => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
     });
-  }, [labels]);
+  };
+
+  const togglePage = () => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (allPageSelected) pageIds.forEach(id => next.delete(id));
+      else pageIds.forEach(id => next.add(id));
+      return next;
+    });
+  };
+
+  const describeCounts = (c: any) => {
+    const parts = [`${c.products} prodotti`];
+    if (c.items) parts.push(`${c.items} items`);
+    if (c.movements) parts.push(`${c.movements} movimenti`);
+    if (c.checklistItems) parts.push(`${c.checklistItems} righe checklist (items)`);
+    if (c.checklistProducts) parts.push(`${c.checklistProducts} righe checklist (prodotti)`);
+    if (c.inventoryItems) parts.push(`${c.inventoryItems} righe inventario`);
+    if (c.workOrderRows) parts.push(`${c.workOrderRows} righe ordini di lavoro`);
+    return parts.join('\n - ');
+  };
+
+  // Eliminazione con cascata: prima conteggio (dryRun), poi conferma, poi esecuzione
+  const runDelete = async (payload: { ids?: string[]; filters?: { [key: string]: string } }) => {
+    try {
+      setDeleting(true);
+      const preview = await fetch('/api/products/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, dryRun: true }),
+      });
+      const counts = await preview.json();
+      if (!preview.ok) { alert(counts.error || 'Errore'); return; }
+      if (!counts.products) { alert('Nessun prodotto da eliminare.'); return; }
+
+      const hasDeps = counts.items || counts.movements || counts.checklistItems ||
+        counts.checklistProducts || counts.inventoryItems || counts.workOrderRows;
+      const msg = `Verranno eliminati definitivamente:\n - ${describeCounts(counts)}` +
+        (hasDeps ? '\n\nATTENZIONE: verranno eliminate anche tutte le dipendenze collegate.' : '') +
+        '\n\nConfermi?';
+      if (!confirm(msg)) return;
+
+      const res = await fetch('/api/products/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Errore durante la cancellazione'); return; }
+
+      setSelected(prev => {
+        if (payload.ids) {
+          const next = new Set(prev);
+          payload.ids.forEach(id => next.delete(id));
+          return next;
+        }
+        return new Set();
+      });
+      if (onRefresh) onRefresh();
+    } catch (error) {
+      console.error('Error deleting products', error);
+      alert('Errore di connessione');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleFilterChange = (key: string, value: string) => {
     const newFilters = { ...localFilters, [key]: value };
@@ -131,35 +204,54 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
     }
   };
 
-  const handleDeleteProduct = async (id: string) => {
-    if (!confirm('Sei sicuro di voler eliminare questo prodotto?')) return;
-    
-    try {
-      const res = await fetch(`/api/products?id=${id}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      
-      if (res.ok) {
-        if (onRefresh) onRefresh();
-      } else {
-        alert(data.error || 'Errore durante la cancellazione');
-      }
-    } catch (error) {
-      console.error("Error deleting product", error);
-      alert("Errore di connessione");
-    }
-  };
+  const handleDeleteProduct = (id: string) => runDelete({ ids: [String(id)] });
 
   // Logic to determine if modal should be shown
   const showModal = isAddModalOpen || isEditModalOpen;
 
   return (
     <div className="bg-white rounded-xl shadow border border-gray-200 overflow-hidden relative">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-gray-200 bg-gray-50 text-xs">
+        <span className="text-gray-600">
+          {pagination.total} prodotti{activeFilters.length > 0 ? ' (filtrati)' : ''} · {selected.size} selezionati
+        </span>
+        {selected.size > 0 && (
+          <button
+            onClick={() => setSelected(new Set())}
+            className="px-2 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100"
+          >
+            Deseleziona tutti
+          </button>
+        )}
+        <div className="flex-1" />
+        <button
+          onClick={() => runDelete({ ids: Array.from(selected) })}
+          disabled={selected.size === 0 || deleting}
+          className="flex items-center gap-1 px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Trash2 size={12} /> Elimina selezionati ({selected.size})
+        </button>
+        <button
+          onClick={() => runDelete({ filters })}
+          disabled={pagination.total === 0 || deleting}
+          className="flex items-center gap-1 px-2 py-1 rounded bg-red-800 text-white hover:bg-red-900 disabled:opacity-50 disabled:cursor-not-allowed"
+          title={activeFilters.length > 0 ? 'Elimina tutti i prodotti che soddisfano i filtri' : 'Nessun filtro attivo: elimina TUTTI i prodotti'}
+        >
+          <Trash2 size={12} /> {activeFilters.length > 0 ? `Elimina filtrati (${pagination.total})` : `Elimina tutti (${pagination.total})`}
+        </button>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-white border-b border-gray-200">
+              <th className="px-2 py-2 align-top w-6">
+                <input
+                  type="checkbox"
+                  checked={allPageSelected}
+                  onChange={togglePage}
+                  title="Seleziona/deseleziona pagina"
+                />
+              </th>
               {columns.map((col) => (
                 <th key={col.key} className="px-3 py-2 text-xs font-bold text-gray-700 align-top">
                   <div className="flex flex-col gap-1.5">
@@ -183,30 +275,22 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
           </thead>
           <tbody className="divide-y divide-gray-200">
             {products.length === 0 ? (
-               <tr><td colSpan={columns.length + 1} className="p-4 text-center text-gray-500 text-sm">Nessun prodotto trovato.</td></tr>
+               <tr><td colSpan={columns.length + 2} className="p-4 text-center text-gray-500 text-sm">Nessun prodotto trovato.</td></tr>
             ) : (
               products.map((product, idx) => (
-                <tr key={idx}>
+                <tr key={idx} className={selected.has(String(product.product_id)) ? 'bg-blue-50' : ''}>
+                  <td className="px-2 py-1">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(String(product.product_id))}
+                      onChange={() => toggleOne(String(product.product_id))}
+                    />
+                  </td>
                   {columns.map((col) => {
                     let cellClass = "px-3 py-1 text-xs text-gray-700 ";
-                    let maxWidth = "";
-                    let isTruncated = true;
-
-                    if (col.key === 'product_id') {
-                      maxWidth = "max-w-[70px]";
-                    } else if (col.key === 'fld01') {
-                      maxWidth = "max-w-[90px]";
-                    } else if (col.key === 'fld02') {
-                      maxWidth = "max-w-[90px]";
-                    } else if (col.key === 'fld03') {
-                      maxWidth = "max-w-[60px]";
-                    } else if (col.key === 'fldd01') {
-                      maxWidth = "max-w-[150px]";
-                    } else if (col.key === 'fldd02') {
-                      maxWidth = "max-w-[150px]";
-                    } else {
-                      maxWidth = "max-w-[100px]";
-                    }
+                    const maxWidth = col.key === 'product_id'
+                      ? "max-w-[90px]"
+                      : col.key.startsWith('fldd') ? "max-w-[180px]" : "max-w-[110px]";
 
                     cellClass += maxWidth + " truncate overflow-hidden";
 
