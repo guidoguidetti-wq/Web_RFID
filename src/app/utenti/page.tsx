@@ -11,11 +11,16 @@ export default function UtentiPage() {
   const router = useRouter();
   const [placeOptions, setPlaceOptions] = useState<Option[]>([]);
   const [zones, setZones] = useState<any[]>([]);
+  const [workOptions, setWorkOptions] = useState<Option[]>([]);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [plRes, znRes] = await Promise.all([fetch('/api/places'), fetch('/api/zones')]);
+        const [plRes, znRes, wsRes] = await Promise.all([fetch('/api/places'), fetch('/api/zones'), fetch('/api/workstations')]);
+        if (wsRes.ok) {
+          const ws = await wsRes.json();
+          setWorkOptions((Array.isArray(ws) ? ws : []).map((w: any) => ({ label: `${w.w_id} · ${w.w_description || w.w_reader || ''}`, value: w.w_id })));
+        }
         if (plRes.ok) {
           const places = await plRes.json();
           setPlaceOptions((Array.isArray(places) ? places : []).map((p: any) => ({ label: p.place_name, value: p.place_id })));
@@ -53,6 +58,7 @@ export default function UtentiPage() {
     },
     { key: 'usr_def_place', label: 'Default Place', type: 'select' as const, options: placeOptions, resets: ['usr_def_zone'] },
     { key: 'usr_def_zone', label: 'Default Zone', type: 'select' as const, getOptions: zoneOptionsFor, allowEmpty: true },
+    { key: 'usr_def_work', label: 'Default Workstation', type: 'select' as const, options: workOptions, allowEmpty: true },
   ];
 
   const extraActions = [

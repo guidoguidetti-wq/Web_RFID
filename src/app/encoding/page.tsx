@@ -6,6 +6,7 @@ import CameraScanner from '@/components/CameraScanner';
 import { cn } from '@/lib/utils';
 
 const AUTOSTART_KEY = 'rfid_encoding_autostart';
+const WS_KEY = 'rfid_encoding_ws'; // + id utente: workstation scelta nella pagina
 const POLL_EXTRA_MS = 150; // margine aggiunto a w_job_polling_interval
 const JOB_TIMEOUT_MS = 30000;
 
@@ -52,6 +53,7 @@ export default function EncodingPage() {
   const [step, setStep] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
   const [scanning, setScanning] = useState(false);
+  const [workstations, setWorkstations] = useState<Workstation[]>([]);
 
   const codeRef = useRef<HTMLInputElement>(null);
   const phaseRef = useRef<Phase>('idle');
@@ -81,16 +83,38 @@ export default function EncodingPage() {
 
   useEffect(() => {
     if (userId == null) return;
-    fetch(`/api/encoding/context?userId=${userId}`)
-      .then((r) => r.json())
-      .then((d) => {
+    Promise.all([
+      fetch(`/api/encoding/context?userId=${userId}`).then((r) => r.json()),
+      fetch('/api/workstations').then((r) => r.json()).catch(() => []),
+    ])
+      .then(([d, list]) => {
         if (d.error) throw new Error(d.error);
-        setCtx(d);
-        ctxRef.current = d;
-        if (!d.workstation) setCtxError("Nessuna workstation di default associata all'utente (Utenti → Default Workstation).");
+        const all: Workstation[] = Array.isArray(list) ? list : [];
+        setWorkstations(all);
+        // Workstation scelta in precedenza in questa pagina, altrimenti quella di default dell'utente
+        const saved = Number(localStorage.getItem(`${WS_KEY}_${userId}`));
+        const chosen = all.find((w) => w.w_id === saved);
+        const next: Ctx = chosen ? { ...d, workstation: chosen } : d;
+        setCtx(next);
+        ctxRef.current = next;
+        if (!next.workstation) setCtxError("Nessuna workstation di default associata all'utente: selezionala in alto a destra o in Utenti → Default Workstation.");
       })
       .catch((e) => setCtxError(e.message));
   }, [userId]);
+
+  const changeWorkstation = (id: number) => {
+    const w = workstations.find((x) => x.w_id === id);
+    if (!w || !ctx || phaseRef.current !== 'idle' || connectedRef.current) return;
+    const next = { ...ctx, workstation: w };
+    setCtx(next);
+    ctxRef.current = next;
+    setReads([]);
+    setCtxError(null);
+    if (userId != null) {
+      if (w.w_id === ctx.user.usr_def_work) localStorage.removeItem(`${WS_KEY}_${userId}`);
+      else localStorage.setItem(`${WS_KEY}_${userId}`, String(w.w_id));
+    }
+  };
 
   const toggleAutostart = () => {
     setAutostart((v) => {
@@ -353,15 +377,31 @@ export default function EncodingPage() {
           <p className="mt-1.5 text-sm text-muted-foreground">Associazione dei tag RFID letti al prodotto selezionato.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          {ws ? (
-            <span className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
-              <Radio className={cn('size-4', phase === 'reading' ? 'animate-pulse text-primary' : 'text-muted-foreground')} />
-              <span className="font-medium">{ws.w_description}</span>
-              <span className="text-xs text-muted-foreground">
-                {ws.w_reader} · polling {ws.w_job_polling_interval ?? 1500} ms
-              </span>
-            </span>
-          ) : null}
+          {ctx && (
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-3" title="Workstation usata per la lettura">
+              <Radio className={cn('size-4 shrink-0', phase === 'reading' ? 'animate-pulse text-primary' : 'text-muted-foreground')} />
+              <select
+                value={ws?.w_id ?? ''}
+                onChange={(e) => changeWorkstation(Number(e.target.value))}
+                disabled={phase !== 'idle' || connectedRef.current}
+                className="max-w-64 rounded-md border-0 bg-transparent py-1 pr-7 pl-1 font-medium disabled:opacity-60"
+              >
+                {!ws && <option value="">Seleziona workstation…</option>}
+                {workstations.map((w) => (
+                  <option key={w.w_id} value={w.w_id} disabled={w.w_active === false}>
+                    {w.w_description || `Workstation ${w.w_id}`}
+                    {w.w_id === ctx.user.usr_def_work ? ' (default)' : ''}
+                    {w.w_active === false ? ' — non attiva' : ''}
+                  </option>
+                ))}
+              </select>
+              {ws && (
+                <span className="pr-2 text-xs whitespace-nowrap text-muted-foreground">
+                  {ws.w_reader} · {ws.w_job_polling_interval ?? 1500} ms
+                </span>
+              )}
+            </label>
+          )}
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 select-none">
             <span className="font-medium">Autostart</span>
             <button

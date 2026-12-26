@@ -17,6 +17,11 @@ async function syncUserFunctions(usrId: number) {
   }
 }
 
+const toWork = (v: unknown) => {
+  const n = parseInt(String(v ?? ''), 10);
+  return Number.isFinite(n) ? n : null;
+};
+
 export async function GET() {
   try {
     const result = await query('SELECT * FROM users ORDER BY usr_id ASC');
@@ -28,10 +33,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone } = await req.json();
+    const { usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone, usr_def_work } = await req.json();
     const result = await query(
-      'INSERT INTO users (usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null]
+      'INSERT INTO users (usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone, usr_def_work) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+      [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null, toWork(usr_def_work)]
     );
     const newUser = result.rows[0];
     await syncUserFunctions(newUser.usr_id);
@@ -43,10 +48,10 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const { usr_id, usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone } = await req.json();
+    const { usr_id, usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone, usr_def_work } = await req.json();
     const result = await query(
-      'UPDATE users SET usr_name = $1, usr_pwd = $2, usr_def_place = $3, usr_role = $4, usr_def_zone = $5 WHERE usr_id = $6 RETURNING *',
-      [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null, usr_id]
+      'UPDATE users SET usr_name = $1, usr_pwd = $2, usr_def_place = $3, usr_role = $4, usr_def_zone = $5, usr_def_work = $6 WHERE usr_id = $7 RETURNING *',
+      [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null, toWork(usr_def_work), usr_id]
     );
     await syncUserFunctions(usr_id);
     return NextResponse.json(result.rows[0]);

@@ -24,6 +24,7 @@ const DEFAULTS: Row = {
   w_reader: 'IMPINJ',
   w_connection: 'TCPIP',
   w_active: true,
+  w_job_polling_interval: 1500,
   w_epcfilter_enabled: false,
   w_cae_readerpower: 300, w_cae_readerqvalue: 4, w_cae_readerreadcycle: 0, w_cae_readersession: 'S0',
   w_imp_ant1: true, w_imp_ant2: true, w_imp_ant3: true, w_imp_ant4: true,
@@ -141,6 +142,8 @@ export default function WorkstationsPage() {
   const save = async () => {
     if (!editing) return;
     if (!editing.w_description?.trim()) { alert('Inserire una descrizione'); return; }
+    const poll = Number(editing.w_job_polling_interval);
+    if (!Number.isInteger(poll) || poll < 100 || poll > 60000) { alert('Job polling interval: inserire un valore intero tra 100 e 60000 ms'); return; }
     setSaving(true);
     try {
       const res = await fetch('/api/workstations', {
@@ -210,6 +213,7 @@ export default function WorkstationsPage() {
                 <th className="px-4 py-3 font-medium">Connessione</th>
                 <th className="px-4 py-3 font-medium">Indirizzo / Porta</th>
                 <th className="px-4 py-3 font-medium">Place / Zone</th>
+                <th className="px-4 py-3 text-right font-medium">Polling</th>
                 <th className="px-4 py-3 font-medium">Attiva</th>
                 <th className="px-4 py-3 text-right font-medium">Azioni</th>
               </tr>
@@ -227,6 +231,7 @@ export default function WorkstationsPage() {
                   <td className="px-4 py-2.5">{connLabel(w.w_connection)}</td>
                   <td className="px-4 py-2.5 font-mono text-xs">{endpoint(w) || '—'}</td>
                   <td className="px-4 py-2.5">{[w.w_location, w.w_zone].filter(Boolean).join(' / ') || '—'}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{w.w_job_polling_interval != null ? `${w.w_job_polling_interval} ms` : '—'}</td>
                   <td className="px-4 py-2.5">
                     <button
                       onClick={() => toggleActive(w)}
@@ -301,6 +306,9 @@ export default function WorkstationsPage() {
                     {legacyZone && <option value={legacyZone}>{legacyZone} (non in anagrafica)</option>}
                     {zoneOptions.map((z) => <option key={z.zone_id} value={z.zone_id}>{z.zone_name || z.zone_id}</option>)}
                   </select>
+                </Field>
+                <Field label="Job polling interval (ms)">
+                  <input {...num('w_job_polling_interval')} min={100} max={60000} step={100} />
                 </Field>
                 <label className="flex items-center gap-2 self-end pb-2 text-sm">
                   <input {...chk('w_active')} /> Attiva
