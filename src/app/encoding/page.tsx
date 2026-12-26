@@ -1,0 +1,577 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Camera, CheckCircle2, Eraser, Loader2, Play, Radio, Save, Search, Square } from 'lucide-react';
+import CameraScanner from '@/components/CameraScanner';
+import { cn } from '@/lib/utils';
+
+const AUTOSTART_KEY = 'rfid_encoding_autostart';
+const POLL_EXTRA_MS = 150; // margine aggiunto a w_job_polling_interval
+const JOB_TIMEOUT_MS = 30000;
+
+interface Workstation {
+  w_id: number;
+  w_description: string;
+  w_reader: string | null;
+  w_connection: string | null;
+  w_active: boolean | null;
+  w_job_polling_interval: number | null;
+}
+interface Ctx {
+  user: { usr_id: number; usr_name: string; usr_def_place: string | null; usr_def_zone: string | null; usr_def_work: number | null };
+  workstation: Workstation | null;
+}
+interface Product {
+  product_id: string;
+  fields: { field: string; label: string; value: string }[];
+  itemsCount: number;
+}
+interface Read {
+  im_id: number;
+  im_epc: string;
+  im_tid: string | null;
+  im_rssi: string | number | null;
+  im_timestamp: string;
+  current_product: string | null;
+}
+type Phase = 'idle' | 'starting' | 'reading' | 'stopping' | 'saving';
+type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export default function EncodingPage() {
+  const [userId, setUserId] = useState<number | null>(null);
+  const [ctx, setCtx] = useState<Ctx | null>(null);
+  const [ctxError, setCtxError] = useState<string | null>(null);
+  const [autostart, setAutostart] = useState(false);
+  const [code, setCode] = useState('');
+  const [product, setProduct] = useState<Product | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [reads, setReads] = useState<Read[]>([]);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [step, setStep] = useState('');
+  const [msg, setMsg] = useState<Msg>(null);
+  const [scanning, setScanning] = useState(false);
+
+  const codeRef = useRef<HTMLInputElement>(null);
+  const phaseRef = useRef<Phase>('idle');
+  const connectedRef = useRef(false);
+  const readsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ctxRef = useRef<Ctx | null>(null);
+
+  const ws = ctx?.workstation ?? null;
+  const interval = (ws?.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
+
+  const setPhaseBoth = (p: Phase) => {
+    phaseRef.current = p;
+    setPhase(p);
+  };
+
+  // ─── Avvio: utente, workstation, autostart ────────────────────────────────
+  useEffect(() => {
+    setAutostart(localStorage.getItem(AUTOSTART_KEY) === '1');
+    try {
+      const u = JSON.parse(localStorage.getItem('user') || 'null');
+      if (u?.id != null) setUserId(Number(u.id));
+      else setCtxError('Utente non identificato: effettua di nuovo il login.');
+    } catch {
+      setCtxError('Utente non identificato: effettua di nuovo il login.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (userId == null) return;
+    fetch(`/api/encoding/context?userId=${userId}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.error) throw new Error(d.error);
+        setCtx(d);
+        ctxRef.current = d;
+        if (!d.workstation) setCtxError("Nessuna workstation di default associata all'utente (Utenti → Default Workstation).");
+      })
+      .catch((e) => setCtxError(e.message));
+  }, [userId]);
+
+  const toggleAutostart = () => {
+    setAutostart((v) => {
+      localStorage.setItem(AUTOSTART_KEY, v ? '0' : '1');
+      return !v;
+    });
+  };
+
+  // ─── Jobs RFID_Manager ────────────────────────────────────────────────────
+  /** Accoda un comando e attende che RFID_Manager lo esegua. Ritorna j_response (1 ok, 2 errore). */
+  const runJob = useCallback(
+    async (command: string): Promise<number> => {
+      const c = ctxRef.current;
+      if (!c?.workstation) throw new Error('Workstation non configurata');
+      setStep(`${command}…`);
+      const res = await fetch('/api/encoding/job', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wsId: c.workstation.w_id, userId: c.user.usr_id, command }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || `Errore invio ${command}`);
+      const started = Date.now();
+      const wait = (c.workstation.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
+      while (Date.now() - started < JOB_TIMEOUT_MS) {
+        await sleep(wait);
+        const s = await fetch(`/api/encoding/job?id=${d.j_id}`).then((r) => r.json());
+        // j_done passa a true quando RFID_Manager prende il job; j_response quando l'ha eseguito
+        if (s.j_done && (s.j_response === 1 || s.j_response === 2)) return s.j_response;
+      }
+      throw new Error(`${command}: nessuna risposta da RFID_Manager entro ${JOB_TIMEOUT_MS / 1000}s. Verifica che sia in esecuzione e in polling.`);
+    },
+    []
+  );
+
+  // ─── Letture (items_manager) ──────────────────────────────────────────────
+  const fetchReads = useCallback(async () => {
+    const c = ctxRef.current;
+    if (!c?.workstation) return;
+    const r = await fetch(`/api/encoding/reads?wsId=${c.workstation.w_id}`);
+    const d = await r.json();
+    if (Array.isArray(d)) setReads(d);
+  }, []);
+
+  const stopReadsPolling = () => {
+    if (readsTimer.current) clearTimeout(readsTimer.current);
+    readsTimer.current = null;
+  };
+
+  const startReadsPolling = useCallback(() => {
+    stopReadsPolling();
+    const tick = async () => {
+      if (phaseRef.current !== 'reading') return;
+      try {
+        await fetchReads();
+      } catch {
+        /* riprova al prossimo giro */
+      }
+      if (phaseRef.current === 'reading') readsTimer.current = setTimeout(tick, interval);
+    };
+    tick();
+  }, [fetchReads, interval]);
+
+  const clearReadsTable = async () => {
+    const c = ctxRef.current;
+    if (!c?.workstation) return;
+    await fetch(`/api/encoding/reads?wsId=${c.workstation.w_id}`, { method: 'DELETE' });
+    setReads([]);
+  };
+
+  // ─── START / STOP ─────────────────────────────────────────────────────────
+  const start = useCallback(async () => {
+    if (phaseRef.current !== 'idle') return;
+    setMsg(null);
+    setPhaseBoth('starting');
+    try {
+      await clearReadsTable();
+      if (!connectedRef.current) {
+        const rc = await runJob('CONNECT');
+        // 2 = errore, che include "reader già connesso": si prova comunque READ START
+        if (rc === 1) connectedRef.current = true;
+      }
+      const rs = await runJob('READ START');
+      if (rs !== 1) {
+        throw new Error('READ START non riuscito: reader non connesso o errore del reader (vedi RFID_Manager).');
+      }
+      connectedRef.current = true;
+      setStep('');
+      setPhaseBoth('reading');
+      startReadsPolling();
+    } catch (e: any) {
+      setStep('');
+      setPhaseBoth('idle');
+      setMsg({ kind: 'error', text: e.message });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runJob, startReadsPolling]);
+
+  /** READ STOP + DISCONNECT. Ritorna false se qualcosa è andato storto. */
+  const stopReader = useCallback(async (): Promise<boolean> => {
+    stopReadsPolling();
+    const wasReading = phaseRef.current === 'reading';
+    setPhaseBoth('stopping');
+    let ok = true;
+    try {
+      if (wasReading) {
+        const r = await runJob('READ STOP');
+        if (r !== 1) ok = false;
+        await fetchReads(); // letture arrivate fino allo stop
+      }
+      if (connectedRef.current || wasReading) {
+        const d = await runJob('DISCONNECT');
+        if (d !== 1) ok = false;
+        connectedRef.current = false;
+      }
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
+      ok = false;
+    } finally {
+      setStep('');
+      setPhaseBoth('idle');
+    }
+    return ok;
+  }, [runJob, fetchReads]);
+
+  const stop = async () => {
+    const ok = await stopReader();
+    if (ok) setMsg({ kind: 'info', text: 'Lettura arrestata, reader disconnesso.' });
+  };
+
+  const clear = async () => {
+    setMsg(null);
+    if (phaseRef.current === 'reading') {
+      // Riavvia la sessione di lettura: RFID_Manager azzera i tag già visti a ogni READ START
+      stopReadsPolling();
+      setPhaseBoth('starting');
+      try {
+        await runJob('READ STOP');
+        await clearReadsTable();
+        const rs = await runJob('READ START');
+        if (rs !== 1) throw new Error('READ START non riuscito dopo Clear.');
+        setStep('');
+        setPhaseBoth('reading');
+        startReadsPolling();
+      } catch (e: any) {
+        setStep('');
+        setPhaseBoth('idle');
+        setMsg({ kind: 'error', text: e.message });
+      }
+    } else {
+      await clearReadsTable();
+    }
+  };
+
+  // ─── Prodotto ─────────────────────────────────────────────────────────────
+  const lookup = async (value?: string) => {
+    const id = (value ?? code).trim();
+    if (!id) return;
+    if (value !== undefined) setCode(id);
+    setLookingUp(true);
+    setMsg(null);
+    try {
+      const d = await fetch(`/api/encoding/product?id=${encodeURIComponent(id)}`).then((r) => r.json());
+      if (d.error) throw new Error(d.error);
+      if (!d.found) {
+        setProduct(null);
+        setMsg({ kind: 'error', text: `Prodotto "${id}" non trovato.` });
+        return;
+      }
+      setProduct(d);
+      if (autostart && phaseRef.current === 'idle' && ctxRef.current?.workstation) start();
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
+  const refreshCount = async (id: string) => {
+    const d = await fetch(`/api/encoding/product?id=${encodeURIComponent(id)}`).then((r) => r.json());
+    if (d.found) setProduct(d);
+  };
+
+  // ─── CONFIRM / SAVE ───────────────────────────────────────────────────────
+  const confirmSave = async () => {
+    if (!product || !ctx) return;
+    if (!reads.length) {
+      setMsg({ kind: 'error', text: 'Nessun EPC letto da registrare.' });
+      return;
+    }
+    const others = reads.filter((r) => r.current_product && r.current_product !== product.product_id);
+    const lines = [`Associare ${reads.length} EPC al prodotto ${product.product_id}?`];
+    if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag.`);
+    if (others.length) lines.push(`${others.length} EPC sono già associati ad altri prodotti e verranno riassegnati.`);
+    if (!window.confirm(lines.join('\n\n'))) return;
+
+    await stopReader();
+    setPhaseBoth('saving');
+    setStep('Registrazione items…');
+    try {
+      // dopo lo stop la griglia contiene anche le ultime letture
+      const latest = await fetch(`/api/encoding/reads?wsId=${ctx.workstation!.w_id}`).then((r) => r.json());
+      const rows: Read[] = Array.isArray(latest) && latest.length ? latest : reads;
+      const res = await fetch('/api/encoding/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: product.product_id,
+          userId: ctx.user.usr_id,
+          wsId: ctx.workstation!.w_id,
+          epcs: rows.map((r) => ({ epc: r.im_epc, tid: r.im_tid })),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Errore registrazione');
+      setReads([]);
+      await refreshCount(product.product_id);
+      setMsg({
+        kind: 'ok',
+        text: `Registrati ${d.inserted + d.updated} items per ${product.product_id} (${d.inserted} nuovi, ${d.updated} aggiornati) · ${[d.place, d.zone].filter(Boolean).join(' / ') || 'senza place/zone'}.`,
+      });
+      setCode('');
+      codeRef.current?.focus();
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
+    } finally {
+      setStep('');
+      setPhaseBoth('idle');
+    }
+  };
+
+  // Uscendo dalla pagina con il reader attivo: arresta e disconnetti
+  useEffect(() => {
+    return () => {
+      stopReadsPolling();
+      const c = ctxRef.current;
+      if (!c?.workstation || !connectedRef.current) return;
+      const send = (command: string) =>
+        fetch('/api/encoding/job', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ wsId: c.workstation!.w_id, userId: c.user.usr_id, command }),
+        });
+      send('READ STOP').finally(() => send('DISCONNECT'));
+    };
+  }, []);
+
+  const busy = phase === 'starting' || phase === 'stopping' || phase === 'saving';
+  const canStart = !!product && !!ws && phase === 'idle';
+  const others = product ? reads.filter((r) => r.current_product && r.current_product !== product.product_id).length : 0;
+
+  // ─── Render ───────────────────────────────────────────────────────────────
+  return (
+    <div className="mx-auto grid w-full max-w-7xl gap-6 p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Operazioni</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Encoding</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">Associazione dei tag RFID letti al prodotto selezionato.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {ws ? (
+            <span className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+              <Radio className={cn('size-4', phase === 'reading' ? 'animate-pulse text-primary' : 'text-muted-foreground')} />
+              <span className="font-medium">{ws.w_description}</span>
+              <span className="text-xs text-muted-foreground">
+                {ws.w_reader} · polling {ws.w_job_polling_interval ?? 1500} ms
+              </span>
+            </span>
+          ) : null}
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 select-none">
+            <span className="font-medium">Autostart</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autostart}
+              onClick={toggleAutostart}
+              className={cn('relative h-5 w-9 rounded-full transition-colors', autostart ? 'bg-primary' : 'bg-muted')}
+            >
+              <span className={cn('absolute top-0.5 size-4 rounded-full bg-card shadow transition-all', autostart ? 'left-[18px]' : 'left-0.5')} />
+            </button>
+            <span className="w-4 text-xs text-muted-foreground">{autostart ? 'S' : 'N'}</span>
+          </label>
+        </div>
+      </div>
+
+      {ctxError && (
+        <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertTriangle className="size-4 shrink-0" /> {ctxError}
+        </p>
+      )}
+
+      {/* Codice prodotto */}
+      <div className="grid gap-4 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            lookup();
+          }}
+          className="flex flex-wrap items-end gap-2"
+        >
+          <label className="grid min-w-60 flex-1 gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">Codice prodotto (ID)</span>
+            <input
+              ref={codeRef}
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Digita o leggi il codice…"
+              disabled={phase !== 'idle'}
+              className="rounded-lg border border-input bg-background px-3 py-2 font-mono text-base"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={!code.trim() || lookingUp || phase !== 'idle'}
+            className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {lookingUp ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Cerca
+          </button>
+          <button
+            type="button"
+            onClick={() => setScanning(true)}
+            disabled={phase !== 'idle'}
+            className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            <Camera className="size-4" /> Fotocamera
+          </button>
+        </form>
+
+        {product && (
+          <div className="grid gap-3 rounded-xl bg-muted/50 p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Prodotto</p>
+                <p className="font-mono text-lg font-semibold">{product.product_id}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Items associati</p>
+                <p className="text-lg font-semibold tabular-nums">{product.itemsCount.toLocaleString('it-IT')}</p>
+              </div>
+            </div>
+            {product.fields.length > 0 && (
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
+                {product.fields.map((f) => (
+                  <div key={f.field} className="min-w-0">
+                    <dt className="text-[11px] text-muted-foreground">{f.label}</dt>
+                    <dd className="truncate text-sm font-medium" title={String(f.value ?? '')}>
+                      {f.value || '—'}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Comandi */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={start}
+          disabled={!canStart}
+          className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/85 disabled:opacity-50"
+        >
+          <Play className="size-4" /> START
+        </button>
+        <button
+          onClick={stop}
+          disabled={!(phase === 'reading' || (phase === 'idle' && connectedRef.current))}
+          className="flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50"
+        >
+          <Square className="size-4" /> STOP
+        </button>
+        <button
+          onClick={clear}
+          disabled={busy || !ws}
+          className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
+        >
+          <Eraser className="size-4" /> Clear
+        </button>
+        <button
+          onClick={confirmSave}
+          disabled={!product || !reads.length || busy}
+          className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
+        >
+          <Save className="size-4" /> CONFIRM / SAVE
+        </button>
+        <span className="ml-2 flex items-center gap-2 text-sm text-muted-foreground">
+          {busy && <Loader2 className="size-4 animate-spin" />}
+          {phase === 'reading' ? 'Lettura in corso…' : step}
+        </span>
+      </div>
+
+      {msg && (
+        <p
+          className={cn(
+            'flex items-center gap-2 rounded-xl border p-3 text-sm',
+            msg.kind === 'ok' && 'border-emerald-200 bg-emerald-50 text-emerald-800',
+            msg.kind === 'error' && 'border-red-200 bg-red-50 text-red-700',
+            msg.kind === 'info' && 'border-border bg-card text-muted-foreground'
+          )}
+        >
+          {msg.kind === 'ok' ? <CheckCircle2 className="size-4 shrink-0" /> : msg.kind === 'error' ? <AlertTriangle className="size-4 shrink-0" /> : null}
+          {msg.text}
+        </p>
+      )}
+
+      {reads.length > 1 && (
+        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800">
+          <AlertTriangle className="size-4 shrink-0" /> Attenzione: letti {reads.length} tag. Verifica che nel campo del reader ci sia solo il tag da codificare.
+        </p>
+      )}
+
+      {/* Griglia letture */}
+      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <h2 className="text-sm font-semibold">EPC letti</h2>
+          <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', reads.length > 1 ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground')}>
+            {reads.length}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="px-4 py-2.5 font-medium">#</th>
+                <th className="px-4 py-2.5 font-medium">EPC</th>
+                <th className="px-4 py-2.5 font-medium">TID</th>
+                <th className="px-4 py-2.5 text-right font-medium">RSSI</th>
+                <th className="px-4 py-2.5 font-medium">Letto alle</th>
+                <th className="px-4 py-2.5 font-medium">Stato</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {reads.map((r, i) => {
+                const same = product && r.current_product === product.product_id;
+                return (
+                  <tr key={r.im_epc} className="hover:bg-muted/50">
+                    <td className="px-4 py-2 tabular-nums text-muted-foreground">{i + 1}</td>
+                    <td className="px-4 py-2 font-mono text-xs">{r.im_epc}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{r.im_tid || '—'}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{r.im_rssi != null ? Number(r.im_rssi).toFixed(1) : '—'}</td>
+                    <td className="px-4 py-2 tabular-nums">{r.im_timestamp ? new Date(r.im_timestamp).toLocaleTimeString('it-IT') : '—'}</td>
+                    <td className="px-4 py-2">
+                      {!r.current_product ? (
+                        <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">Nuovo</span>
+                      ) : same ? (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Già associato</span>
+                      ) : (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Associato a {r.current_product}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!reads.length && (
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            {phase === 'reading' ? 'In attesa di tag…' : 'Nessuna lettura. Seleziona un prodotto e premi START.'}
+          </p>
+        )}
+        {others > 0 && (
+          <p className="border-t border-border px-4 py-2.5 text-xs text-amber-700">
+            {others} EPC già associati ad altri prodotti: con CONFIRM verranno riassegnati a {product?.product_id}.
+          </p>
+        )}
+      </div>
+
+      {scanning && (
+        <CameraScanner
+          onClose={() => setScanning(false)}
+          onResult={(text) => {
+            setScanning(false);
+            lookup(text);
+          }}
+        />
+      )}
+    </div>
+  );
+}

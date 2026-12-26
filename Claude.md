@@ -31,6 +31,7 @@ Il database contiene le seguenti tabelle principali:
 - **UI shell:** `src/components/shell/AppShell.tsx` (barra laterale + topbar) avvolge tutte le pagine tranne `/login`, `/qr`, `/bett`. Le voci di menù sono in `src/components/shell/nav.ts` (filtrate per `users_functions`).
 - **Tema:** stile ripreso da DBP (palette navy/teal, Inter). Chiaro/scuro/sistema via `src/lib/theme.ts` + `ThemeToggle`. In `globals.css` la classe `.dark` rimappa le variabili Tailwind (grigi, tinte -50/-100/-200, `bg-white`), quindi le pagine con utility gray/white funzionano in entrambi i temi senza modifiche.
 - **Dashboard:** `/menu` (dati da `/api/dashboard`).
+- **Encoding:** `/encoding` (Operazioni). Pilota RFID_Manager (`C:\_RFID\RFID_MANAGER`) scrivendo comandi in `jobs` (CONNECT, READ START, READ STOP, DISCONNECT) per la workstation di default dell'utente (`users.usr_def_work`); un job è completato quando `j_done = true` e `j_response` vale 1 (ok) o 2 (errore). I tag letti arrivano in `items_manager` (svuotata per la workstation a ogni START/Clear); CONFIRM registra gli EPC in `Items` con place/zone dell'utente. Lettura codice da fotocamera con `@zxing/browser` (richiede HTTPS o localhost).
 È stato creato un componente riutilizzabile `ManagementTable` per uniformare l'interfaccia di gestione delle varie tabelle del DB.
 
 ## Comandi utili

@@ -14,6 +14,7 @@ import {
   ScanLine,
   UserCircle,
   MonitorCog,
+  Radio,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -46,7 +47,7 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    label: 'Produzione e Logistica',
+    label: 'Prodotti Produzione Spedizioni',
     description: 'Prodotti, Items, Work Orders',
     items: [
       { href: '/products', label: 'Prodotti', icon: Package, fn: 'Prodotti' },
@@ -56,6 +57,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/work-orders', label: 'Work Orders', icon: Wrench, fn: 'Work Orders' },
       { href: '/checklists', label: 'Checklists', icon: ListChecks, fn: 'CheckLists' },
     ],
+  },
+  {
+    label: 'Operazioni',
+    items: [{ href: '/encoding', label: 'Encoding', icon: Radio }],
   },
   {
     label: 'Controllo Accessi',
