@@ -36,8 +36,9 @@ export async function POST(req: NextRequest) {
       if (r.rows[0].inserted) inserted++; else updated++;
     }
     if (wsId) {
-      await client.query('DELETE FROM items_manager WHERE im_w_id = $1 AND im_epc = ANY($2)', [
+      await client.query('DELETE FROM items_manager WHERE im_w_id = $1 AND im_usr_id = $2 AND im_epc = ANY($3)', [
         wsId,
+        String(userId),
         list.map((e) => e.epc),
       ]);
     }

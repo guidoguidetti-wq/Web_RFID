@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, CheckCircle2, Eraser, Loader2, Play, Radio, Save, Search, Square } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, Eraser, Loader2, Play, Radio, Save, Search, Square, X } from 'lucide-react';
 import CameraScanner from '@/components/CameraScanner';
 import { cn } from '@/lib/utils';
 
@@ -40,6 +40,32 @@ type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const readsUrl = (c: Ctx) => `/api/encoding/reads?wsId=${c.workstation!.w_id}&userId=${c.user.usr_id}`;
+
+/** Segnale sonoro di avvenuta associazione (due toni brevi). */
+function beepOk() {
+  try {
+    const AC = window.AudioContext || (window as any).webkitAudioContext;
+    const ac = new AC();
+    [880, 1320].forEach((freq, i) => {
+      const t = ac.currentTime + i * 0.16;
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      o.connect(g).connect(ac.destination);
+      o.start(t);
+      o.stop(t + 0.15);
+    });
+    setTimeout(() => ac.close(), 600);
+  } catch {
+    /* audio non disponibile */
+  }
+}
+
 export default function EncodingPage() {
   const [userId, setUserId] = useState<number | null>(null);
   const [ctx, setCtx] = useState<Ctx | null>(null);
@@ -54,12 +80,23 @@ export default function EncodingPage() {
   const [msg, setMsg] = useState<Msg>(null);
   const [scanning, setScanning] = useState(false);
   const [workstations, setWorkstations] = useState<Workstation[]>([]);
+  const [picker, setPicker] = useState<string | null>(null); // testo per la selezione da codice parziale
 
   const codeRef = useRef<HTMLInputElement>(null);
   const phaseRef = useRef<Phase>('idle');
   const connectedRef = useRef(false);
   const readsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ctxRef = useRef<Ctx | null>(null);
+  const productRef = useRef<Product | null>(null);
+  const readsRef = useRef<Read[]>([]);
+  const autostartRef = useRef(false);
+  const singleStableRef = useRef(0); // giri di polling consecutivi con un solo tag letto
+  const autoConfirmRef = useRef<() => void>(() => {});
+  const lookingUpRef = useRef(false);
+
+  useEffect(() => { productRef.current = product; }, [product]);
+  useEffect(() => { readsRef.current = reads; }, [reads]);
+  useEffect(() => { autostartRef.current = autostart; }, [autostart]);
 
   const ws = ctx?.workstation ?? null;
   const interval = (ws?.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
@@ -154,9 +191,12 @@ export default function EncodingPage() {
   const fetchReads = useCallback(async () => {
     const c = ctxRef.current;
     if (!c?.workstation) return;
-    const r = await fetch(`/api/encoding/reads?wsId=${c.workstation.w_id}`);
+    const r = await fetch(readsUrl(c));
     const d = await r.json();
-    if (Array.isArray(d)) setReads(d);
+    if (Array.isArray(d)) {
+      readsRef.current = d;
+      setReads(d);
+    }
   }, []);
 
   const stopReadsPolling = () => {
@@ -173,6 +213,18 @@ export default function EncodingPage() {
       } catch {
         /* riprova al prossimo giro */
       }
+      // Autostart: un solo item letto, stabile per due giri di polling → CONFIRM automatico
+      const list = readsRef.current;
+      const prod = productRef.current;
+      const single =
+        autostartRef.current && list.length === 1 && !!prod &&
+        (!list[0].current_product || list[0].current_product === prod.product_id);
+      singleStableRef.current = single ? singleStableRef.current + 1 : 0;
+      if (single && singleStableRef.current >= 2 && phaseRef.current === 'reading') {
+        singleStableRef.current = 0;
+        autoConfirmRef.current();
+        return;
+      }
       if (phaseRef.current === 'reading') readsTimer.current = setTimeout(tick, interval);
     };
     tick();
@@ -181,7 +233,9 @@ export default function EncodingPage() {
   const clearReadsTable = async () => {
     const c = ctxRef.current;
     if (!c?.workstation) return;
-    await fetch(`/api/encoding/reads?wsId=${c.workstation.w_id}`, { method: 'DELETE' });
+    await fetch(readsUrl(c), { method: 'DELETE' });
+    readsRef.current = [];
+    singleStableRef.current = 0;
     setReads([]);
   };
 
@@ -272,23 +326,27 @@ export default function EncodingPage() {
   // ─── Prodotto ─────────────────────────────────────────────────────────────
   const lookup = async (value?: string) => {
     const id = (value ?? code).trim();
-    if (!id) return;
+    if (!id || lookingUpRef.current || phaseRef.current !== 'idle') return;
     if (value !== undefined) setCode(id);
+    lookingUpRef.current = true;
     setLookingUp(true);
     setMsg(null);
     try {
       const d = await fetch(`/api/encoding/product?id=${encodeURIComponent(id)}`).then((r) => r.json());
       if (d.error) throw new Error(d.error);
       if (!d.found) {
+        // Non è un codice completo: selezione tra i prodotti che lo contengono
         setProduct(null);
-        setMsg({ kind: 'error', text: `Prodotto "${id}" non trovato.` });
+        setPicker(id);
         return;
       }
       setProduct(d);
-      if (autostart && phaseRef.current === 'idle' && ctxRef.current?.workstation) start();
+      productRef.current = d;
+      if (autostartRef.current && phaseRef.current === 'idle' && ctxRef.current?.workstation) start();
     } catch (e: any) {
       setMsg({ kind: 'error', text: e.message });
     } finally {
+      lookingUpRef.current = false;
       setLookingUp(false);
     }
   };
@@ -299,8 +357,11 @@ export default function EncodingPage() {
   };
 
   // ─── CONFIRM / SAVE ───────────────────────────────────────────────────────
-  const confirmSave = async () => {
-    if (!product || !ctx) return;
+  const confirmSave = async (auto = false) => {
+    const product = productRef.current;
+    const ctx = ctxRef.current;
+    const reads = readsRef.current;
+    if (!product || !ctx?.workstation) return;
     if (!reads.length) {
       setMsg({ kind: 'error', text: 'Nessun EPC letto da registrare.' });
       return;
@@ -309,15 +370,22 @@ export default function EncodingPage() {
     const lines = [`Associare ${reads.length} EPC al prodotto ${product.product_id}?`];
     if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag.`);
     if (others.length) lines.push(`${others.length} EPC sono già associati ad altri prodotti e verranno riassegnati.`);
-    if (!window.confirm(lines.join('\n\n'))) return;
+    if (!auto && !window.confirm(lines.join('\n\n'))) return;
 
     await stopReader();
     setPhaseBoth('saving');
     setStep('Registrazione items…');
     try {
       // dopo lo stop la griglia contiene anche le ultime letture
-      const latest = await fetch(`/api/encoding/reads?wsId=${ctx.workstation!.w_id}`).then((r) => r.json());
+      const latest = await fetch(readsUrl(ctx)).then((r) => r.json());
       const rows: Read[] = Array.isArray(latest) && latest.length ? latest : reads;
+      if (auto && rows.length !== 1) {
+        // altri tag letti fino allo stop: niente associazione automatica
+        readsRef.current = rows;
+        setReads(rows);
+        setMsg({ kind: 'error', text: `Associazione automatica annullata: letti ${rows.length} tag. Verifica e premi CONFIRM.` });
+        return;
+      }
       const res = await fetch('/api/encoding/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -330,11 +398,13 @@ export default function EncodingPage() {
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Errore registrazione');
+      readsRef.current = [];
       setReads([]);
+      beepOk();
       await refreshCount(product.product_id);
       setMsg({
         kind: 'ok',
-        text: `Registrati ${d.inserted + d.updated} items per ${product.product_id} (${d.inserted} nuovi, ${d.updated} aggiornati) · ${[d.place, d.zone].filter(Boolean).join(' / ') || 'senza place/zone'}.`,
+        text: `${auto ? 'Associazione automatica: r' : 'R'}egistrati ${d.inserted + d.updated} items per ${product.product_id} (${d.inserted} nuovi, ${d.updated} aggiornati) · ${[d.place, d.zone].filter(Boolean).join(' / ') || 'senza place/zone'}.`,
       });
       setCode('');
       codeRef.current?.focus();
@@ -344,6 +414,10 @@ export default function EncodingPage() {
       setStep('');
       setPhaseBoth('idle');
     }
+  };
+
+  autoConfirmRef.current = () => {
+    confirmSave(true);
   };
 
   // Uscendo dalla pagina con il reader attivo: arresta e disconnetti
@@ -440,6 +514,9 @@ export default function EncodingPage() {
               autoFocus
               value={code}
               onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab' && !e.shiftKey && code.trim() && code.trim() !== product?.product_id) lookup();
+              }}
               placeholder="Digita o leggi il codice…"
               disabled={phase !== 'idle'}
               className="rounded-lg border border-input bg-background px-3 py-2 font-mono text-base"
@@ -514,7 +591,7 @@ export default function EncodingPage() {
           <Eraser className="size-4" /> Clear
         </button>
         <button
-          onClick={confirmSave}
+          onClick={() => confirmSave()}
           disabled={!product || !reads.length || busy}
           className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
         >
@@ -603,6 +680,20 @@ export default function EncodingPage() {
         )}
       </div>
 
+      {picker !== null && (
+        <ProductPicker
+          initial={picker}
+          onClose={() => {
+            setPicker(null);
+            codeRef.current?.focus();
+          }}
+          onSelect={(id) => {
+            setPicker(null);
+            lookup(id);
+          }}
+        />
+      )}
+
       {scanning && (
         <CameraScanner
           onClose={() => setScanning(false)}
@@ -612,6 +703,106 @@ export default function EncodingPage() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+// ─── Selezione prodotto da codice parziale ──────────────────────────────────
+interface PickerData {
+  fields: { field: string; label: string }[];
+  total: number;
+  rows: Record<string, any>[];
+}
+
+function ProductPicker({ initial, onSelect, onClose }: { initial: string; onSelect: (id: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(initial);
+  const [data, setData] = useState<PickerData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    const t = text.trim();
+    if (!t) {
+      setData(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      fetch(`/api/encoding/product?search=${encodeURIComponent(t)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (!cancelled && !d.error) {
+            setData(d);
+            setActive(0);
+          }
+        })
+        .finally(() => !cancelled && setLoading(false));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [text]);
+
+  const rows = data?.rows ?? [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[10vh]" onClick={onClose}>
+      <div className="flex max-h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <Search className="size-4 text-muted-foreground" />
+          <input
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, rows.length - 1)); }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+              else if (e.key === 'Enter' && rows[active]) { e.preventDefault(); onSelect(String(rows[active].product_id)); }
+              else if (e.key === 'Escape') onClose();
+            }}
+            placeholder="Codice parziale…"
+            className="flex-1 border-0 bg-transparent font-mono text-base outline-none"
+          />
+          {loading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+          <button onClick={onClose} className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted" title="Chiudi">
+            <X className="size-4" />
+          </button>
+        </div>
+        <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          {data
+            ? data.total === 0
+              ? `Nessun prodotto il cui codice contiene "${text.trim()}".`
+              : `${data.total.toLocaleString('it-IT')} prodotti${data.total > rows.length ? `, mostrati i primi ${rows.length}` : ''}. Seleziona il prodotto.`
+            : 'Digita parte del codice prodotto.'}
+        </p>
+        <div className="overflow-y-auto">
+          <table className="w-full text-left text-sm">
+            {rows.length > 0 && (
+              <thead className="sticky top-0 bg-card">
+                <tr className="border-b border-border text-xs text-muted-foreground">
+                  <th className="px-4 py-2 font-medium">Codice</th>
+                  {data!.fields.map((f) => <th key={f.field} className="px-4 py-2 font-medium">{f.label}</th>)}
+                </tr>
+              </thead>
+            )}
+            <tbody className="divide-y divide-border">
+              {rows.map((r, i) => (
+                <tr
+                  key={r.product_id}
+                  onClick={() => onSelect(String(r.product_id))}
+                  onMouseEnter={() => setActive(i)}
+                  className={cn('cursor-pointer', i === active ? 'bg-muted' : 'hover:bg-muted/50')}
+                >
+                  <td className="px-4 py-2 font-mono text-xs font-medium">{r.product_id}</td>
+                  {data!.fields.map((f) => <td key={f.field} className="max-w-48 truncate px-4 py-2">{r[f.field] || '—'}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
