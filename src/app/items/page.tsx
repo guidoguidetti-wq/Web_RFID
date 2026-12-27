@@ -97,7 +97,8 @@ export default function ItemsPage() {
     return new Date(isoString).toLocaleString();
   };
 
-  const columns: { key: string; label: string; renderKey?: string }[] = [
+  // Ultimo luogo / zona: solo il codice in griglia, la descrizione resta nel tooltip (titleKey)
+  const columns: { key: string; label: string; renderKey?: string; titleKey?: string }[] = [
     { key: 'item_id',         label: 'EPC' },
     { key: 'item_product_id', label: 'ID Prodotto' },
     { key: 'fld01',           label: getLabel('fld01') },
@@ -107,22 +108,22 @@ export default function ItemsPage() {
     { key: 'fldd01',          label: getLabel('fldd01') },
     { key: 'date_creation',   label: 'Data Creazione' },
     { key: 'date_lastseen',   label: 'Ultima Lettura' },
-    { key: 'place_last', renderKey: 'place_last_display', label: 'Ultimo Luogo' },
-    { key: 'zone_last',  renderKey: 'zone_last_display',  label: 'Ultima Zona' },
+    { key: 'place_last', titleKey: 'place_last_display', label: 'Ultimo Luogo' },
+    { key: 'zone_last',  titleKey: 'zone_last_display',  label: 'Ultima Zona' },
   ];
 
   const colWidth: Record<string, string> = {
-    item_id:         'min-w-[220px]',
+    item_id:         'min-w-[180px]',
     item_product_id: 'min-w-[80px]',
-    fld01:           'min-w-[90px]',
-    fld02:           'min-w-[90px]',
-    fld03:           'min-w-[45px]',
-    lotto:           'min-w-[80px]',
+    fld01:           'min-w-[70px]',
+    fld02:           'min-w-[70px]',
+    fld03:           'min-w-[40px]',
+    lotto:           'min-w-[60px]',
     fldd01:          'min-w-[90px]',
-    date_creation:   'min-w-[120px]',
-    date_lastseen:   'min-w-[120px]',
-    place_last:      'min-w-[160px]',
-    zone_last:       'min-w-[160px]',
+    date_creation:   'min-w-[100px]',
+    date_lastseen:   'min-w-[100px]',
+    place_last:      'min-w-[70px]',
+    zone_last:       'min-w-[70px]',
   };
 
   if (loading) return <div className="p-10 text-center text-gray-500 text-xs">Caricamento items...</div>;
@@ -219,13 +220,13 @@ export default function ItemsPage() {
             <thead>
               <tr className="bg-white border-b border-gray-200">
                 {columns.map(col => (
-                  <th key={col.key} className={`px-3 py-2 text-xs font-bold text-gray-700 align-top ${colWidth[col.key] ?? ''}`}>
+                  <th key={col.key} className={`px-2 py-1.5 text-[11px] font-bold text-gray-700 align-top ${colWidth[col.key] ?? ''}`}>
                     <div className="flex flex-col gap-1.5">
                       <span className="whitespace-nowrap">{col.label}</span>
                       <input
                         type="text"
                         placeholder="Filter..."
-                        className="text-xs font-normal px-1.5 py-0.5 border border-gray-300 rounded w-full"
+                        className="text-[11px] font-normal px-1 py-0.5 border border-gray-300 rounded w-full"
                         defaultValue={filters[col.key] ?? ''}
                         onBlur={e => commitFilter(col.key, e.target.value)}
                         onKeyDown={e => {
@@ -238,7 +239,7 @@ export default function ItemsPage() {
                     </div>
                   </th>
                 ))}
-                <th className="px-3 py-2 text-xs font-bold text-gray-700 align-top">Azioni</th>
+                <th className="px-2 py-1.5 text-[11px] font-bold text-gray-700 align-top">Azioni</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
@@ -254,15 +255,15 @@ export default function ItemsPage() {
                       return (
                         <td
                           key={col.key}
-                          className="px-3 py-1 text-xs text-gray-700 truncate overflow-hidden"
-                          style={{ maxWidth: col.key === 'item_id' ? '220px' : '160px' }}
-                          title={String(rawVal || '')}
+                          className={`px-2 py-0.5 text-[11px] leading-tight text-gray-700 truncate overflow-hidden ${col.key === 'item_id' ? 'font-mono' : ''}`}
+                          style={{ maxWidth: col.key === 'item_id' ? '200px' : '180px' }}
+                          title={String((col.titleKey ? item[col.titleKey] : null) || rawVal || '')}
                         >
                           {displayVal}
                         </td>
                       );
                     })}
-                    <td className="px-3 py-1">
+                    <td className="px-2 py-0.5">
                       <button
                         onClick={() => router.push(`/items/${encodeURIComponent(item.item_id)}/movements`)}
                         className="text-blue-600 hover:text-blue-800 p-0.5 rounded hover:bg-blue-100 transition"
