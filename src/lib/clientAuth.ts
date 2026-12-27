@@ -11,6 +11,7 @@ export interface StoredUser {
   place?: string;
   role?: string | number | null;
   functions?: string[];
+  functionsManaged?: boolean;
 }
 
 export function getStoredUser(): StoredUser | null {

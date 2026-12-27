@@ -91,9 +91,13 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** Filtra le voci in base alle funzioni abilitate dell'utente (nessuna = tutto visibile). */
-export function filterNav(functions: string[] | undefined): NavSection[] {
-  if (!Array.isArray(functions) || functions.length === 0) return NAV_SECTIONS;
+/**
+ * Filtra le voci in base alle funzioni abilitate dell'utente.
+ * managed = l'utente ha righe in users_functions: si mostrano solo le abilitate, anche nessuna.
+ * Senza righe (o sessioni di login precedenti, senza il flag) con lista vuota resta tutto visibile.
+ */
+export function filterNav(functions: string[] | undefined, managed?: boolean): NavSection[] {
+  if (!Array.isArray(functions) || (functions.length === 0 && !managed)) return NAV_SECTIONS;
   const enabled = new Set(functions.map((f) => f.toLowerCase()));
   return NAV_SECTIONS.map((s) => ({
     ...s,

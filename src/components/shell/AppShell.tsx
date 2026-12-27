@@ -18,6 +18,7 @@ interface StoredUser {
   name?: string;
   place?: string;
   functions?: string[];
+  functionsManaged?: boolean;
 }
 
 const itemBase =
@@ -94,7 +95,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [pathname]);
 
-  const sections = useMemo(() => filterNav(user?.functions), [user]);
+  const sections = useMemo(() => filterNav(user?.functions, user?.functionsManaged), [user]);
 
   const current = useMemo(() => {
     for (const s of sections) {

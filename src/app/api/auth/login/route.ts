@@ -31,12 +31,15 @@ export async function POST(req: NextRequest) {
       // Allinea functions / users_functions alle voci di menù, poi legge le funzioni abilitate
       await ensureMenuFunctions();
       let functions: string[] = [];
+      // true se l'utente ha righe in users_functions: il menù mostra solo le funzioni abilitate (anche nessuna)
+      let functionsManaged = false;
       try {
         const fnResult = await query(
-          'SELECT usr_f_label FROM users_functions WHERE usr_f_usr_id = $1 AND usr_f_enabled = true',
+          'SELECT usr_f_label, usr_f_enabled FROM users_functions WHERE usr_f_usr_id = $1',
           [user.usr_id]
         );
-        functions = fnResult.rows.map((r: any) => r.usr_f_label);
+        functionsManaged = fnResult.rows.length > 0;
+        functions = fnResult.rows.filter((r: any) => r.usr_f_enabled === true).map((r: any) => r.usr_f_label);
       } catch (fnError) {
         console.warn('Could not fetch user functions:', fnError);
       }
@@ -49,6 +52,7 @@ export async function POST(req: NextRequest) {
           place: user.usr_def_place,
           role: user.usr_role,
           functions,
+          functionsManaged,
         }
       });
     } else {
