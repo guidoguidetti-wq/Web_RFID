@@ -3,6 +3,15 @@ import { query } from '@/lib/db';
 
 const COMMANDS = ['CONNECT', 'READ START', 'READ STOP', 'DISCONNECT', 'WRITE'];
 
+/**
+ * Ora locale del server (come DateTime.Now usato da RFID_Manager per j_datedone):
+ * il DB è in GMT, quindi LOCALTIMESTAMP darebbe un'ora sfalsata rispetto a j_datedone.
+ */
+function localTimestamp(d = new Date()) {
+  const p = (n: number, l = 2) => String(n).padStart(l, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+
 /** Accoda un comando per RFID_Manager nella tabella jobs. */
 export async function POST(req: NextRequest) {
   try {
@@ -17,8 +26,8 @@ export async function POST(req: NextRequest) {
     }
     const r = await query(
       `INSERT INTO jobs (j_workstation_id, j_user_id, j_command, j_datestart, j_done, j_registred, j_param)
-       VALUES ($1, $2, $3, LOCALTIMESTAMP, false, false, $4) RETURNING j_id`,
-      [wsId, userId != null ? String(userId) : null, command, p]
+       VALUES ($1, $2, $3, $5::timestamp, false, false, $4) RETURNING j_id`,
+      [wsId, userId != null ? String(userId) : null, command, p, localTimestamp()]
     );
     return NextResponse.json({ j_id: r.rows[0].j_id });
   } catch (e: any) {

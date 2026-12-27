@@ -558,20 +558,20 @@ export default function EncodingPage() {
 
   // ─── Render ───────────────────────────────────────────────────────────────
   return (
-    <div className="mx-auto grid w-full max-w-7xl gap-6 p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Operazioni</p>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Encoding</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
+    <div className="mx-auto grid w-full max-w-7xl gap-3 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:flex-nowrap">
+        <div className="flex min-w-0 items-baseline gap-3">
+          {/* titolo e selezioni sulla stessa riga: la descrizione si accorcia */}
+          <h1 className="text-xl font-bold tracking-tight">Encoding</h1>
+          <p className="truncate text-xs text-muted-foreground">
             {encodingType === 1
               ? 'Scrittura nel tag di un EPC SGTIN-96 del prodotto selezionato.'
               : 'Associazione dei tag RFID letti al prodotto selezionato.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
           {ctx && (
-            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-3" title="Workstation usata per la lettura">
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-0.5 pr-1 pl-3" title="Workstation usata per la lettura">
               <Radio className={cn('size-4 shrink-0', phase === 'reading' ? 'animate-pulse text-primary' : 'text-muted-foreground')} />
               <select
                 value={ws?.w_id ?? ''}
@@ -596,7 +596,7 @@ export default function EncodingPage() {
             </label>
           )}
           {ctx && (
-            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-3" title="Encoding Type (configurations.Encoding_Type)">
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-0.5 pr-1 pl-3" title="Encoding Type (configurations.Encoding_Type)">
               <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">Encoding Type</span>
               <select
                 value={encodingType}
@@ -615,7 +615,7 @@ export default function EncodingPage() {
               </select>
             </label>
           )}
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 select-none">
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 select-none">
             <span className="font-medium">Autostart</span>
             <button
               type="button"
@@ -632,22 +632,22 @@ export default function EncodingPage() {
       </div>
 
       {ctxError && (
-        <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           <AlertTriangle className="size-4 shrink-0" /> {ctxError}
         </p>
       )}
 
       {/* Codice prodotto */}
-      <div className="grid gap-4 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+      <div className="grid gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             lookup();
           }}
-          className="flex flex-wrap items-end gap-2"
+          className="flex flex-wrap items-center gap-2"
         >
-          <label className="grid min-w-60 flex-1 gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Codice prodotto (ID)</span>
+          <label className="flex min-w-60 flex-1 items-center gap-2">
+            <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">Codice prodotto (ID)</span>
             <input
               ref={codeRef}
               autoFocus
@@ -658,13 +658,13 @@ export default function EncodingPage() {
               }}
               placeholder="Digita o leggi il codice…"
               disabled={phase !== 'idle'}
-              className="rounded-lg border border-input bg-background px-3 py-2 font-mono text-base"
+              className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-1.5 font-mono text-base"
             />
           </label>
           <button
             type="submit"
             disabled={!code.trim() || lookingUp || phase !== 'idle'}
-            className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             {lookingUp ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Cerca
           </button>
@@ -672,30 +672,30 @@ export default function EncodingPage() {
             type="button"
             onClick={() => setScanning(true)}
             disabled={phase !== 'idle'}
-            className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             <Camera className="size-4" /> Fotocamera
           </button>
         </form>
 
         {product && (
-          <div className="grid gap-3 rounded-xl bg-muted/50 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Prodotto</p>
-                <p className="font-mono text-lg font-semibold">{product.product_id}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Items associati</p>
-                <p className="text-lg font-semibold tabular-nums">{product.itemsCount.toLocaleString('it-IT')}</p>
-              </div>
+          <div className="grid gap-1 rounded-xl bg-muted/50 px-3 py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <p className="text-xs">
+                <span className="text-muted-foreground">Prodotto</span>{' '}
+                <span className="font-mono text-sm font-semibold">{product.product_id}</span>
+              </p>
+              <p className="text-xs">
+                <span className="text-muted-foreground">Items associati</span>{' '}
+                <span className="text-sm font-semibold tabular-nums">{product.itemsCount.toLocaleString('it-IT')}</span>
+              </p>
             </div>
             {product.fields.length > 0 && (
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-0.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
                 {product.fields.map((f) => (
-                  <div key={f.field} className="min-w-0">
-                    <dt className="text-[11px] text-muted-foreground">{f.label}</dt>
-                    <dd className="truncate text-sm font-medium" title={String(f.value ?? '')}>
+                  <div key={f.field} className="flex min-w-0 items-baseline gap-1.5">
+                    <dt className="shrink-0 text-muted-foreground">{f.label}:</dt>
+                    <dd className="truncate font-medium" title={String(f.value ?? '')}>
                       {f.value || '—'}
                     </dd>
                   </div>
@@ -711,28 +711,28 @@ export default function EncodingPage() {
         <button
           onClick={start}
           disabled={!canStart}
-          className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/85 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/85 disabled:opacity-50"
         >
           <Play className="size-4" /> START
         </button>
         <button
           onClick={stop}
           disabled={isWrite ? !(phase === 'idle' && connectedRef.current) : !(phase === 'reading' || (phase === 'idle' && connectedRef.current))}
-          className="flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50"
         >
           <Square className="size-4" /> STOP
         </button>
         <button
           onClick={clear}
           disabled={busy || !ws}
-          className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold hover:bg-muted disabled:opacity-50"
         >
           <Eraser className="size-4" /> Clear
         </button>
         <button
           onClick={() => confirmSave()}
           disabled={isWrite ? !product || !ws || phase !== 'idle' : !product || !reads.length || busy}
-          className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
         >
           <Save className="size-4" /> {encodingType === 1 ? 'CONFIRM / WRITE' : 'CONFIRM / SAVE'}
         </button>
@@ -745,7 +745,7 @@ export default function EncodingPage() {
       {writeResult && (
         <div
           className={cn(
-            'flex items-start gap-3 rounded-xl border p-4',
+            'flex items-start gap-3 rounded-xl border px-3 py-2',
             writeResult.response === 1 ? 'border-emerald-300 bg-emerald-50' : 'border-red-300 bg-red-50'
           )}
         >
@@ -770,7 +770,7 @@ export default function EncodingPage() {
       {msg && (
         <p
           className={cn(
-            'flex items-center gap-2 rounded-xl border p-3 text-sm',
+            'flex items-center gap-2 rounded-xl border px-3 py-2 text-sm',
             msg.kind === 'ok' && 'border-emerald-200 bg-emerald-50 text-emerald-800',
             msg.kind === 'error' && 'border-red-200 bg-red-50 text-red-700',
             msg.kind === 'info' && 'border-border bg-card text-muted-foreground'
@@ -782,14 +782,14 @@ export default function EncodingPage() {
       )}
 
       {reads.length > 1 && (
-        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800">
+        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
           <AlertTriangle className="size-4 shrink-0" /> Attenzione: letti {reads.length} tag. Verifica che nel campo del reader ci sia solo il tag da codificare.
         </p>
       )}
 
       {/* Griglia letture */}
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <div className="flex items-center justify-between border-b border-border px-4 py-2">
           <h2 className="text-sm font-semibold">EPC letti</h2>
           <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', reads.length > 1 ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground')}>
             {reads.length}
@@ -799,12 +799,12 @@ export default function EncodingPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-muted-foreground">
-                <th className="px-4 py-2.5 font-medium">#</th>
-                <th className="px-4 py-2.5 font-medium">EPC</th>
-                <th className="px-4 py-2.5 font-medium">TID</th>
-                <th className="px-4 py-2.5 text-right font-medium">RSSI</th>
-                <th className="px-4 py-2.5 font-medium">Letto alle</th>
-                <th className="px-4 py-2.5 font-medium">Stato</th>
+                <th className="px-4 py-1.5 font-medium">#</th>
+                <th className="px-4 py-1.5 font-medium">EPC</th>
+                <th className="px-4 py-1.5 font-medium">TID</th>
+                <th className="px-4 py-1.5 text-right font-medium">RSSI</th>
+                <th className="px-4 py-1.5 font-medium">Letto alle</th>
+                <th className="px-4 py-1.5 font-medium">Stato</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -812,11 +812,11 @@ export default function EncodingPage() {
                 const same = product && r.current_product === product.product_id;
                 return (
                   <tr key={r.im_epc} className="hover:bg-muted/50">
-                    <td className="px-4 py-2 tabular-nums text-muted-foreground">{i + 1}</td>
-                    <td className="px-4 py-2 font-mono text-xs">{r.im_epc}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{r.im_tid || '—'}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{r.im_rssi != null ? Number(r.im_rssi).toFixed(1) : '—'}</td>
-                    <td className="px-4 py-2 tabular-nums">{r.im_timestamp ? new Date(r.im_timestamp).toLocaleTimeString('it-IT') : '—'}</td>
+                    <td className="px-4 py-1 tabular-nums text-muted-foreground">{i + 1}</td>
+                    <td className="px-4 py-1 font-mono text-xs">{r.im_epc}</td>
+                    <td className="px-4 py-1 font-mono text-xs text-muted-foreground">{r.im_tid || '—'}</td>
+                    <td className="px-4 py-1 text-right tabular-nums">{r.im_rssi != null ? Number(r.im_rssi).toFixed(1) : '—'}</td>
+                    <td className="px-4 py-1 tabular-nums">{r.im_timestamp ? new Date(r.im_timestamp).toLocaleTimeString('it-IT') : '—'}</td>
                     <td className="px-4 py-2">
                       {r.written ? (
                         <span className="flex flex-wrap items-center gap-2">
@@ -838,7 +838,7 @@ export default function EncodingPage() {
           </table>
         </div>
         {!reads.length && (
-          <p className="p-8 text-center text-sm text-muted-foreground">
+          <p className="p-6 text-center text-sm text-muted-foreground">
             {phase === 'reading'
               ? 'In attesa di tag…'
               : isWrite
@@ -970,7 +970,7 @@ function ProductPicker({ initial, onSelect, onClose }: { initial: string; onSele
                   onMouseEnter={() => setActive(i)}
                   className={cn('cursor-pointer', i === active ? 'bg-muted' : 'hover:bg-muted/50')}
                 >
-                  <td className="px-4 py-2 font-mono text-xs font-medium">{r.product_id}</td>
+                  <td className="px-4 py-1 font-mono text-xs font-medium">{r.product_id}</td>
                   {data!.fields.map((f) => <td key={f.field} className="max-w-48 truncate px-4 py-2">{r[f.field] || '—'}</td>)}
                 </tr>
               ))}

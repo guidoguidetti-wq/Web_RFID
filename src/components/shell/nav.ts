@@ -15,6 +15,7 @@ import {
   UserCircle,
   MonitorCog,
   Radio,
+  ListTodo,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -72,7 +73,10 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     label: 'Settings',
-    items: [{ href: '/workstations', label: 'Workstations', icon: MonitorCog }],
+    items: [
+      { href: '/workstations', label: 'Workstations', icon: MonitorCog },
+      { href: '/jobs', label: 'Jobs Managers', icon: ListTodo },
+    ],
   },
   {
     label: 'Applicazioni Accessorie',
