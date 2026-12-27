@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
     // If requesting items for a specific product (used in product detail page)
     if (productId) {
-      const result = await query('SELECT * FROM "Items" WHERE item_product_id = $1', [productId]);
+      const result = await query('SELECT * FROM items WHERE item_product_id = $1', [productId]);
       return NextResponse.json(result.rows);
     }
 
@@ -48,10 +48,10 @@ export async function GET(req: NextRequest) {
     // Get total count with filters
     const countResult = await query(
       `SELECT COUNT(*)::int as total
-       FROM "Items" i
-       LEFT JOIN "Products" p ON i.item_product_id = p.product_id
-       LEFT JOIN "Places" pl ON i.place_last = pl.place_id
-       LEFT JOIN "Zones" zl ON i.zone_last = zl.zone_id
+       FROM items i
+       LEFT JOIN products p ON i.item_product_id = p.product_id
+       LEFT JOIN places pl ON i.place_last = pl.place_id
+       LEFT JOIN zones zl ON i.zone_last = zl.zone_id
        ${whereSQL}`,
       queryParams
     );
@@ -68,10 +68,10 @@ export async function GET(req: NextRequest) {
         CASE WHEN i.zone_last IS NOT NULL AND zl.zone_name IS NOT NULL
              THEN i.zone_last || ' - ' || zl.zone_name
              ELSE COALESCE(i.zone_last, '') END as zone_last_display
-      FROM "Items" i
-      LEFT JOIN "Products" p ON i.item_product_id = p.product_id
-      LEFT JOIN "Places" pl ON i.place_last = pl.place_id
-      LEFT JOIN "Zones" zl ON i.zone_last = zl.zone_id
+      FROM items i
+      LEFT JOIN products p ON i.item_product_id = p.product_id
+      LEFT JOIN places pl ON i.place_last = pl.place_id
+      LEFT JOIN zones zl ON i.zone_last = zl.zone_id
       ${whereSQL}
       ORDER BY i.date_creation DESC
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
@@ -128,8 +128,8 @@ export async function DELETE(req: NextRequest) {
 
       // Get matching item IDs
       const idResult = await client.query(
-        `SELECT i.item_id FROM "Items" i
-         LEFT JOIN "Products" p ON i.item_product_id = p.product_id
+        `SELECT i.item_id FROM items i
+         LEFT JOIN products p ON i.item_product_id = p.product_id
          ${whereSQL}`,
         queryParams
       );
@@ -138,9 +138,9 @@ export async function DELETE(req: NextRequest) {
       if (ids.length === 0) return NextResponse.json({ success: true, deleted: 0 });
 
       await client.query('BEGIN');
-      await client.query(`DELETE FROM "Movements" WHERE mov_item_id = ANY($1)`, [ids]);
+      await client.query(`DELETE FROM movements WHERE mov_item_id = ANY($1)`, [ids]);
       await client.query(`DELETE FROM checklist_items WHERE ckp_epc_id = ANY($1)`, [ids]);
-      await client.query(`DELETE FROM "Items" WHERE item_id = ANY($1)`, [ids]);
+      await client.query(`DELETE FROM items WHERE item_id = ANY($1)`, [ids]);
       await client.query('COMMIT');
       return NextResponse.json({ success: true, deleted: ids.length });
     }
@@ -150,9 +150,9 @@ export async function DELETE(req: NextRequest) {
     }
 
     await client.query('BEGIN');
-    await client.query('DELETE FROM "Movements" WHERE mov_item_id = $1', [id]);
+    await client.query('DELETE FROM movements WHERE mov_item_id = $1', [id]);
     await client.query('DELETE FROM checklist_items WHERE ckp_epc_id = $1', [id]);
-    await client.query('DELETE FROM "Items" WHERE item_id = $1', [id]);
+    await client.query('DELETE FROM items WHERE item_id = $1', [id]);
     await client.query('COMMIT');
     return NextResponse.json({ success: true });
   } catch (error) {

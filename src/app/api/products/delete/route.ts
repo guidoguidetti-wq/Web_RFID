@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
       const sp = new URLSearchParams();
       Object.entries(filters).forEach(([k, v]) => { if (v) sp.append(`filter_${k}`, String(v)); });
       const { whereSQL, params } = buildProductWhere(sp, await getProductColumns());
-      const r = await client.query(`SELECT product_id FROM "Products" ${whereSQL}`, params);
+      const r = await client.query(`SELECT product_id FROM products ${whereSQL}`, params);
       ids = r.rows.map((row: any) => row.product_id);
     }
 

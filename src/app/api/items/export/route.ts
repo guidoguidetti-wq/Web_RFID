@@ -8,8 +8,8 @@ export async function GET(req: NextRequest) {
   try {
     const { whereSQL, params } = buildItemsWhere(req.nextUrl.searchParams);
     const result = await query(
-      `SELECT i.* FROM "Items" i
-       LEFT JOIN "Products" p ON i.item_product_id = p.product_id
+      `SELECT i.* FROM items i
+       LEFT JOIN products p ON i.item_product_id = p.product_id
        ${whereSQL}
        ORDER BY i.date_creation DESC`,
       params

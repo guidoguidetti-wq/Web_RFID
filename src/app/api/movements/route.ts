@@ -26,18 +26,18 @@ export async function GET(req: NextRequest) {
         m.mov_ref,
         m.mov_readscount as mov_readcount,
         m.mov_rssiavg
-      FROM "Movements" m
-      LEFT JOIN "Items" i ON i.item_id = COALESCE(m.mov_item_id, m.mov_epc)
-      LEFT JOIN "Products" pr ON pr.product_id = i.item_product_id
-      LEFT JOIN "Places" p ON m.mov_dest_place = p.place_id
-      LEFT JOIN "Zones" z ON m.mov_dest_zone = z.zone_id
+      FROM movements m
+      LEFT JOIN items i ON i.item_id = COALESCE(m.mov_item_id, m.mov_epc)
+      LEFT JOIN products pr ON pr.product_id = i.item_product_id
+      LEFT JOIN places p ON m.mov_dest_place = p.place_id
+      LEFT JOIN zones z ON m.mov_dest_zone = z.zone_id
       ${where}
       ORDER BY m.mov_timestamp DESC
       LIMIT ${LIMIT}
     `;
     const [result, label] = await Promise.all([
       query(sql, params),
-      query(`SELECT label_text FROM "Products_labels" WHERE lower(field_name) = 'fldd01'`).catch(() => ({ rows: [] as any[] })),
+      query(`SELECT label_text FROM products_labels WHERE lower(field_name) = 'fldd01'`).catch(() => ({ rows: [] as any[] })),
     ]);
     return NextResponse.json({
       rows: result.rows,

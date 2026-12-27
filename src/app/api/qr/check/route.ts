@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
 
     // Check if code exists in Items table
     const itemResult = await query(
-      'SELECT * FROM "Items" WHERE item_id = $1',
+      'SELECT * FROM items WHERE item_id = $1',
       [sanitizedCode]
     );
 
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
 
     // Check if code has an associated person
     const personResult = await query(
-      'SELECT * FROM "People" WHERE rfid_tag_id = $1',
+      'SELECT * FROM people WHERE rfid_tag_id = $1',
       [sanitizedCode]
     );
 

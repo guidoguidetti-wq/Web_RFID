@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
         `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
          SELECT $1, i.item_id, false, false, true
          FROM checklist_products cp
-         JOIN "Items" i ON i.item_product_id = cp.ckp_product_id
+         JOIN items i ON i.item_product_id = cp.ckp_product_id
          WHERE cp.ckp_chl_id = $2`,
         [username, checklist_id]
       );

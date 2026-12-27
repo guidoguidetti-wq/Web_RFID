@@ -24,9 +24,9 @@ export async function GET(
         m.mov_ref,
         m.mov_readscount as mov_readcount,
         m.mov_rssiavg
-      FROM "Movements" m
-      LEFT JOIN "Places" p ON m.mov_dest_place = p.place_id
-      LEFT JOIN "Zones" z ON m.mov_dest_zone = z.zone_id
+      FROM movements m
+      LEFT JOIN places p ON m.mov_dest_place = p.place_id
+      LEFT JOIN zones z ON m.mov_dest_zone = z.zone_id
       WHERE m.mov_epc = $1
       ORDER BY m.mov_timestamp DESC
     `;

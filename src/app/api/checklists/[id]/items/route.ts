@@ -17,8 +17,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
          p.fld03 AS product_fld03,
          p.fldd01 AS product_fldd01
        FROM ${TABLE} ci
-       LEFT JOIN "Items"    i ON ci.ckp_epc_id = i.item_id
-       LEFT JOIN "Products" p ON i.item_product_id = p.product_id
+       LEFT JOIN items    i ON ci.ckp_epc_id = i.item_id
+       LEFT JOIN products p ON i.item_product_id = p.product_id
        WHERE ci.${FK} = $1
        ORDER BY ci.${PK} ASC`,
       [chkId]

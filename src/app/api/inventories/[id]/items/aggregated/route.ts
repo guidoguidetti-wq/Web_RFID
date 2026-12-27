@@ -21,8 +21,8 @@ export async function GET(
         SUM(CASE WHEN ii.inv_unexpected THEN 1 ELSE 0 END)::int as "Unexpected Qty",
         SUM(CASE WHEN ii.inv_lost THEN 1 ELSE 0 END)::int as "Lost Qty"
       FROM "inventory_items" ii
-      LEFT JOIN "Items" it ON ii.int_epc = it.item_id
-      LEFT JOIN "Products" p ON it.item_product_id = p.product_id
+      LEFT JOIN items it ON ii.int_epc = it.item_id
+      LEFT JOIN products p ON it.item_product_id = p.product_id
       WHERE ii.int_inv_id = $1
       GROUP BY it.item_product_id, p.fld01, p.fld02, p.fld03, p.fldd01, p.fldd02
       ORDER BY it.item_product_id ASC

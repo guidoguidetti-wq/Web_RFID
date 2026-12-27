@@ -77,7 +77,7 @@ async function importPRO(content: string): Promise<number> {
       .join(', ');
 
     await query(
-      `INSERT INTO "Products" (${cols.join(', ')})
+      `INSERT INTO products (${cols.join(', ')})
        VALUES (${placeholders})
        ON CONFLICT (product_id) DO UPDATE SET ${updateSet}`,
       vals
@@ -103,10 +103,10 @@ async function importEPC(content: string): Promise<number> {
 
     // Ensure product exists; if not, create a minimal record
     if (productId) {
-      const exists = await query('SELECT 1 FROM "Products" WHERE product_id = $1', [productId]);
+      const exists = await query('SELECT 1 FROM products WHERE product_id = $1', [productId]);
       if (exists.rows.length === 0) {
         await query(
-          'INSERT INTO "Products" (product_id) VALUES ($1) ON CONFLICT (product_id) DO NOTHING',
+          'INSERT INTO products (product_id) VALUES ($1) ON CONFLICT (product_id) DO NOTHING',
           [productId]
         );
       }
@@ -114,7 +114,7 @@ async function importEPC(content: string): Promise<number> {
 
     // Insert item only if not already present
     await query(
-      `INSERT INTO "Items" (item_id, item_product_id, date_creation, date_lastseen)
+      `INSERT INTO items (item_id, item_product_id, date_creation, date_lastseen)
        VALUES ($1, $2, NOW(), NOW())
        ON CONFLICT (item_id) DO NOTHING`,
       [itemId, productId]
@@ -171,7 +171,7 @@ async function importCHK(
 
     // 2. Verify product exists
     if (!productId) continue;
-    const prodCheck = await query('SELECT 1 FROM "Products" WHERE product_id = $1', [productId]);
+    const prodCheck = await query('SELECT 1 FROM products WHERE product_id = $1', [productId]);
     if (prodCheck.rows.length === 0) {
       errors.push(`Prodotto non trovato: ${productId}`);
       continue;
@@ -187,10 +187,10 @@ async function importCHK(
       );
     } else {
       // 3b. Item-level (col[4] populated)
-      const itemCheck = await query('SELECT 1 FROM "Items" WHERE item_id = $1', [epcId]);
+      const itemCheck = await query('SELECT 1 FROM items WHERE item_id = $1', [epcId]);
       if (itemCheck.rows.length === 0) {
         await query(
-          `INSERT INTO "Items" (item_id, item_product_id, date_creation, date_lastseen, place_last, zone_last)
+          `INSERT INTO items (item_id, item_product_id, date_creation, date_lastseen, place_last, zone_last)
            VALUES ($1, $2, NOW(), NOW(), $3, 'IMPORT CHK')`,
           [epcId, productId, userPlace]
         );

@@ -23,8 +23,8 @@ export async function GET(req: NextRequest) {
          p.fldd01,
          p.fldd02
        FROM inventory_items_temp t
-       LEFT JOIN "Items"    i ON i.item_id = t.int_epc
-       LEFT JOIN "Products" p ON p.product_id = i.item_product_id
+       LEFT JOIN items    i ON i.item_id = t.int_epc
+       LEFT JOIN products p ON p.product_id = i.item_product_id
        WHERE t.int_id = $1
        ORDER BY
          t.inv_lost DESC,

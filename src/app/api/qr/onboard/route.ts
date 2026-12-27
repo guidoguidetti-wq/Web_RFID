@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
     try {
       // Step 1: Ensure Item exists (create if not exists)
       await client.query(
-        `INSERT INTO "Items" (item_id, date_creation)
+        `INSERT INTO items (item_id, date_creation)
          VALUES ($1, NOW())
          ON CONFLICT (item_id) DO NOTHING`,
         [sanitizedCode]
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
 
       // Step 2: Check if RFID tag is already associated with a person
       const existingAssociation = await client.query(
-        'SELECT people_id, name FROM "People" WHERE rfid_tag_id = $1',
+        'SELECT people_id, name FROM people WHERE rfid_tag_id = $1',
         [sanitizedCode]
       );
 
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
 
       // Step 3: Create person with RFID association
       const personResult = await client.query(
-        `INSERT INTO "People" (name, role, company, department, image, rfid_tag_id)
+        `INSERT INTO people (name, role, company, department, image, rfid_tag_id)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
         [

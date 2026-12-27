@@ -4,7 +4,7 @@ import { requireAdmin } from '@/lib/adminGuard';
 
 export async function GET() {
   try {
-    const result = await query('SELECT field_name as pr_fld, label_text as pr_lab, label_text as pr_des FROM "Products_labels" ORDER BY field_name');
+    const result = await query('SELECT field_name as pr_fld, label_text as pr_lab, label_text as pr_des FROM products_labels ORDER BY field_name');
     return NextResponse.json(result.rows);
   } catch (error) {
     return NextResponse.json({ error: 'Errore nel recupero labels prodotti' }, { status: 500 });
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     const labelText = body.pr_lab ?? body.label_text ?? '';
     if (!fieldName) return NextResponse.json({ error: 'Campo obbligatorio' }, { status: 400 });
     await query(
-      'INSERT INTO "Products_labels" (field_name, label_text) VALUES ($1, $2)',
+      'INSERT INTO products_labels (field_name, label_text) VALUES ($1, $2)',
       [fieldName, labelText]
     );
     return NextResponse.json({ ok: true });
@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest) {
     const labelText = body.pr_lab ?? body.label_text ?? '';
     if (!fieldName) return NextResponse.json({ error: 'Campo obbligatorio' }, { status: 400 });
     await query(
-      'UPDATE "Products_labels" SET label_text = $2 WHERE field_name = $1',
+      'UPDATE products_labels SET label_text = $2 WHERE field_name = $1',
       [fieldName, labelText]
     );
     return NextResponse.json({ ok: true });
@@ -50,7 +50,7 @@ export async function DELETE(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!id) return NextResponse.json({ error: 'id obbligatorio' }, { status: 400 });
-    await query('DELETE FROM "Products_labels" WHERE field_name = $1', [id]);
+    await query('DELETE FROM products_labels WHERE field_name = $1', [id]);
     return NextResponse.json({ ok: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

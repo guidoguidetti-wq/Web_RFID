@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   try {
     // 1. Look up item by UID
     const itemResult = await query(
-      'SELECT * FROM "Items" WHERE item_id = $1',
+      'SELECT * FROM items WHERE item_id = $1',
       [uid]
     );
 
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
     // 2. Look up product
     const productResult = await query(
-      'SELECT * FROM "Products" WHERE product_id = $1',
+      'SELECT * FROM products WHERE product_id = $1',
       [item.item_product_id]
     );
     const product = productResult.rows[0] ?? null;

@@ -10,14 +10,16 @@ Sistema di gestione RFID basato su Next.js (App Router), TypeScript, Tailwind CS
 - **Database:** PostgreSQL (esterno).
 
 ## Struttura del Database
-Il database contiene le seguenti tabelle principali:
+**Nomi tabelle solo minuscoli e senza virgolette** (DB uniformato il 27/12/2026, vedi `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md`, condiviso con Android_RFID, RFID_MANAGER, RFID_TOOLS, NFC_Encoder). Le viste `"Items"`, `"Products"`, `"Movements"`, `"People"`, `"Places"`, `"Zones"`, `"Products_labels"` esistono solo per compatibilità temporanea con le altre applicazioni: non usarle nel codice. Modifiche di struttura: script in `C:\_RFID\DATA_BASE\migrations\`.
+Tabelle principali:
 - `users`: Gestione utenti (`usr_id`, `usr_name`, `usr_pwd`, `usr_def_place`).
-- `Items`: Tag RFID o prodotti individuali.
-- `Places` & `Zones`: Luoghi fisici e zone logiche.
-- `Products`: Definizioni dei prodotti.
-- `Movements`: Tracciamento spostamenti.
+- `items`: Tag RFID o prodotti individuali.
+- `places` & `zones`: Luoghi fisici e zone logiche.
+- `products` (+ `products_labels`): Definizioni dei prodotti.
+- `movements`: Tracciamento spostamenti.
 - `people`: Tabella per le persone (personale/utenti).
 - `inventories`: Sessioni di inventario.
+- Tabelle `notused_*`: dismesse (archivio), non usarle.
 
 ## Funzionalità implementate
 - **Autenticazione:** Sistema di login con verifica su DB.

@@ -13,8 +13,8 @@ export async function GET(req: NextRequest) {
     const result = await query(
       `SELECT i.item_id, i.item_product_id,
               p.fld01, p.fld02, p.fld03, p.fldd01
-       FROM "Items" i
-       LEFT JOIN "Products" p ON i.item_product_id = p.product_id
+       FROM items i
+       LEFT JOIN products p ON i.item_product_id = p.product_id
        WHERE i.item_id = $1`,
       [epc]
     );

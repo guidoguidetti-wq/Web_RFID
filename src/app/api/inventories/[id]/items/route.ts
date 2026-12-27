@@ -21,8 +21,8 @@ export async function GET(
         p.fldd01, 
         p.fldd02
       FROM "inventory_items" ii
-      LEFT JOIN "Items" it ON ii.int_epc = it.item_id
-      LEFT JOIN "Products" p ON it.item_product_id = p.product_id
+      LEFT JOIN items it ON ii.int_epc = it.item_id
+      LEFT JOIN products p ON it.item_product_id = p.product_id
       WHERE ii.int_inv_id = $1
     `;
 

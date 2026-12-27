@@ -2,7 +2,7 @@
 export const ITEM_FILTER_COLUMNS = ['item_id', 'item_product_id', 'date_creation', 'date_lastseen', 'place_last', 'zone_last', 'fld01', 'fld02', 'fld03', 'fldd01'];
 const PRODUCT_COLS = ['fld01', 'fld02', 'fld03', 'fldd01'];
 
-/** WHERE su "Items" i LEFT JOIN "Products" p (stessa logica della GET /api/items). */
+/** WHERE su items i LEFT JOIN products p (stessa logica della GET /api/items). */
 export function buildItemsWhere(searchParams: URLSearchParams): { whereSQL: string; params: any[] } {
   const clauses: string[] = [];
   const params: any[] = [];

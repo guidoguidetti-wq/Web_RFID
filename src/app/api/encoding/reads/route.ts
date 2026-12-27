@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
               m.im_id, m.im_epc, m.im_tid, m.im_rssi, m.im_timestamp, m.im_usr_id,
               i.item_product_id AS current_product
        FROM items_manager m
-       LEFT JOIN "Items" i ON i.item_id = m.im_epc
+       LEFT JOIN items i ON i.item_id = m.im_epc
        WHERE m.im_w_id = $1 AND m.im_epc IS NOT NULL ${userId ? 'AND m.im_usr_id = $2' : ''}
        ORDER BY m.im_epc, m.im_timestamp DESC`,
       params

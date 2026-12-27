@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
 
     // Get total count with filters
     const countResult = await query(
-      `SELECT COUNT(*)::int as total FROM "Products" ${whereSQL}`,
+      `SELECT COUNT(*)::int as total FROM products ${whereSQL}`,
       queryParams
     );
     const total = countResult.rows[0].total;
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     // Get paginated products with filters
     queryParams.push(limit, offset);
     const result = await query(
-      `SELECT * FROM "Products" ${whereSQL} ORDER BY product_id ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+      `SELECT * FROM products ${whereSQL} ORDER BY product_id ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       queryParams
     );
 
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     const placeholders = validColumns.map((_, i) => `$${i + 1}`).join(', ');
     const values = validColumns.map(k => body[k]);
 
-    const sql = `INSERT INTO "Products" (${columns}) VALUES (${placeholders}) RETURNING product_id`;
+    const sql = `INSERT INTO products (${columns}) VALUES (${placeholders}) RETURNING product_id`;
     
     const result = await query(sql, values);
     return NextResponse.json(result.rows[0], { status: 201 });
@@ -91,7 +91,7 @@ export async function PUT(req: NextRequest) {
     const setClause = keys.map((k, i) => `"${k}" = $${i + 2}`).join(', ');
     const values = [product_id, ...keys.map(k => updates[k])];
 
-    const sql = `UPDATE "Products" SET ${setClause} WHERE product_id = $1 RETURNING *`;
+    const sql = `UPDATE products SET ${setClause} WHERE product_id = $1 RETURNING *`;
     
     const result = await query(sql, values);
 

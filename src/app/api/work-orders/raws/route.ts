@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
               p.fld02  AS sku_description,
               p.fldd01 AS sku_info
        FROM work_orders_raws r
-       LEFT JOIN "Products" p ON p.product_id = r.wor_sku
+       LEFT JOIN products p ON p.product_id = r.wor_sku
        WHERE r.wor_wo_id = $1
        ORDER BY r.wor_id ASC`,
       [woId]
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     // Arricchisce con descrizione prodotto
     const row = res.rows[0];
     const prod = await query(
-      `SELECT fld02 AS sku_description, fldd01 AS sku_info FROM "Products" WHERE product_id = $1`,
+      `SELECT fld02 AS sku_description, fldd01 AS sku_info FROM products WHERE product_id = $1`,
       [row.wor_sku]
     ).catch(() => ({ rows: [] }));
 
@@ -81,7 +81,7 @@ export async function PUT(req: NextRequest) {
 
     const row = res.rows[0];
     const prod = await query(
-      `SELECT fld02 AS sku_description, fldd01 AS sku_info FROM "Products" WHERE product_id = $1`,
+      `SELECT fld02 AS sku_description, fldd01 AS sku_info FROM products WHERE product_id = $1`,
       [row.wor_sku]
     ).catch(() => ({ rows: [] }));
 

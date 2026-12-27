@@ -3,11 +3,11 @@ import { query } from '@/lib/db';
 
 const FIELD_RE = /^(product_id|fld\d+|fldd\d+)$/;
 
-/** Colonne realmente presenti in "Products" utilizzabili per filtri/griglia */
+/** Colonne realmente presenti in products utilizzabili per filtri/griglia */
 export async function getProductColumns(): Promise<string[]> {
   const res = await query(
     `SELECT column_name FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'Products'`
+     WHERE table_schema = 'public' AND table_name = 'products'`
   );
   return res.rows.map((r: any) => r.column_name).filter((c: string) => FIELD_RE.test(c));
 }
@@ -48,8 +48,8 @@ async function tableExists(client: PoolClient, name: string) {
 
 /**
  * Elimina (o conta, se dryRun) i prodotti indicati e tutte le dipendenze:
- * Items (+ Items_Old), Movements, checklist_items, inventory_items(_temp),
- * checklist_products, work_orders_raws (+ work_orders_old).
+ * items, movements, checklist_items, inventory_items(_temp), checklist_products, work_orders_raws.
+ * (notused_items_old / notused_work_orders_old sono archivi dismessi senza FK: non si toccano.)
  * Va chiamata dentro una transazione quando dryRun = false.
  */
 export async function cascadeProducts(
@@ -73,32 +73,22 @@ export async function cascadeProducts(
   };
 
   const itemRes = await client.query(
-    'SELECT item_id FROM "Items" WHERE item_product_id = ANY($1)',
+    'SELECT item_id FROM items WHERE item_product_id = ANY($1)',
     [productIds]
   );
-  let itemIds: string[] = itemRes.rows.map((r: any) => r.item_id);
-
-  if (await tableExists(client, '"Items_Old"')) {
-    const oldRes = await client.query(
-      'SELECT item_id FROM "Items_Old" WHERE item_product_id = ANY($1)',
-      [productIds]
-    );
-    itemIds = Array.from(new Set([...itemIds, ...oldRes.rows.map((r: any) => r.item_id)]));
-  }
+  const itemIds: string[] = itemRes.rows.map((r: any) => r.item_id);
 
   if (itemIds.length > 0) {
-    counts.movements = await run('"Movements"', 'mov_item_id = ANY($1) OR mov_epc = ANY($1)', [itemIds]);
+    counts.movements = await run('movements', 'mov_item_id = ANY($1) OR mov_epc = ANY($1)', [itemIds]);
     counts.checklistItems = await run('checklist_items', 'ckp_epc_id = ANY($1)', [itemIds]);
     counts.inventoryItems = await run('inventory_items', 'int_epc = ANY($1)', [itemIds]);
     await run('inventory_items_temp', 'int_epc = ANY($1)', [itemIds]);
   }
 
-  counts.items = await run('"Items"', 'item_product_id = ANY($1)', [productIds]);
-  await run('"Items_Old"', 'item_product_id = ANY($1)', [productIds]);
+  counts.items = await run('items', 'item_product_id = ANY($1)', [productIds]);
   counts.checklistProducts = await run('checklist_products', 'ckp_product_id = ANY($1)', [productIds]);
   counts.workOrderRows = await run('work_orders_raws', 'wor_sku = ANY($1)', [productIds]);
-  await run('work_orders_old', 'wo_sku = ANY($1)', [productIds]);
-  counts.products = await run('"Products"', 'product_id = ANY($1)', [productIds]);
+  counts.products = await run('products', 'product_id = ANY($1)', [productIds]);
 
   return counts;
 }

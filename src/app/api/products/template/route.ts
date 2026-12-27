@@ -12,7 +12,7 @@ const clean = (s: string) => s.replace(/[;\r\n]+/g, ' ').trim();
 export async function GET() {
   const labels: Record<string, string> = {};
   try {
-    const res = await query('SELECT field_name, label_text FROM "Products_labels"');
+    const res = await query('SELECT field_name, label_text FROM products_labels');
     for (const r of res.rows) {
       const text = clean(String(r.label_text ?? ''));
       if (text) labels[String(r.field_name).toLowerCase()] = text;

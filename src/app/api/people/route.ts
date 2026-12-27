@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
 
     // Get total count with filters
     const countResult = await query(
-      `SELECT COUNT(*)::int as total FROM "People" ${whereSQL}`,
+      `SELECT COUNT(*)::int as total FROM people ${whereSQL}`,
       queryParams
     );
     const total = countResult.rows[0].total;
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     // Get paginated people with filters
     queryParams.push(limit, offset);
     const result = await query(
-      `SELECT * FROM "People" ${whereSQL} ORDER BY people_id ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
+      `SELECT * FROM people ${whereSQL} ORDER BY people_id ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
       queryParams
     );
 
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
     };
 
     const result = await query(
-      `INSERT INTO "People" (name, role, company, department, image)
+      `INSERT INTO people (name, role, company, department, image)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
       [sanitizedData.name, sanitizedData.role, sanitizedData.company, sanitizedData.department, sanitizedData.image]
@@ -126,7 +126,7 @@ export async function PUT(req: NextRequest) {
     };
 
     const result = await query(
-      `UPDATE "People"
+      `UPDATE people
        SET name = $1, role = $2, company = $3, department = $4, image = $5, updated_at = NOW()
        WHERE people_id = $6
        RETURNING *`,
@@ -157,7 +157,7 @@ export async function DELETE(req: NextRequest) {
 
     // Recupera i dati della persona per ottenere il path dell'immagine
     const personResult = await query(
-      'SELECT image FROM "People" WHERE people_id = $1',
+      'SELECT image FROM people WHERE people_id = $1',
       [id]
     );
 
@@ -166,7 +166,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Cancella il record dal database
-    await query('DELETE FROM "People" WHERE people_id = $1', [id]);
+    await query('DELETE FROM people WHERE people_id = $1', [id]);
 
     // Rimuovi il file immagine se esiste (da Vercel Blob)
     const imageUrl = personResult.rows[0]?.image;

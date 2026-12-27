@@ -13,7 +13,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
               p.fld03 AS product_fld03,
               p.fldd01 AS product_fldd01
        FROM checklist_products cp
-       LEFT JOIN "Products" p ON p.product_id = cp.ckp_product_id
+       LEFT JOIN products p ON p.product_id = cp.ckp_product_id
        WHERE cp.ckp_chl_id = $1
        ORDER BY cp.ckp_id ASC`,
       [id]

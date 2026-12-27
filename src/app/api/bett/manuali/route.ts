@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const itemResult = await query(
-      'SELECT epc, lotto FROM "Items" WHERE item_id = $1',
+      'SELECT epc, lotto FROM items WHERE item_id = $1',
       [uid]
     );
     if (itemResult.rows.length === 0)

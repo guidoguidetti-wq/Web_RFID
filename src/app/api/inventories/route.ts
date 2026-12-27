@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
         (SELECT COUNT(*)::int FROM "inventory_items" ii WHERE ii.int_inv_id = i.inv_id AND ii.inv_unexpected = true) as count_unexpected,
         (SELECT COUNT(*)::int FROM "inventory_items" ii WHERE ii.int_inv_id = i.inv_id AND ii.inv_lost = true) as count_lost
       FROM "inventories" i
-      LEFT JOIN "Places" p ON i.inv_place_id = p.place_id
+      LEFT JOIN places p ON i.inv_place_id = p.place_id
       LEFT JOIN "checklist" c ON i.inv_chk_id = c.chk_id
     `;
     

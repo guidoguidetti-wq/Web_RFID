@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     }
     const list = epcs as { epc: string; tid?: string | null }[];
     await client.query('BEGIN');
-    const p = await client.query('SELECT 1 FROM "Products" WHERE product_id = $1', [productId]);
+    const p = await client.query('SELECT 1 FROM products WHERE product_id = $1', [productId]);
     if (!p.rows.length) throw new Error(`Prodotto ${productId} non trovato`);
     const u = await client.query('SELECT usr_def_place, usr_def_zone FROM users WHERE usr_id = $1', [userId]);
     if (!u.rows.length) throw new Error('Utente non trovato');
@@ -22,14 +22,14 @@ export async function POST(req: NextRequest) {
     for (const { epc, tid } of list) {
       if (!epc) continue;
       const r = await client.query(
-        `INSERT INTO "Items" (item_id, item_product_id, date_creation, date_lastseen, place_last, zone_last, tid)
+        `INSERT INTO items (item_id, item_product_id, date_creation, date_lastseen, place_last, zone_last, tid)
          VALUES ($1, $2, now(), now(), $3, $4, $5)
          ON CONFLICT (item_id) DO UPDATE SET
            item_product_id = EXCLUDED.item_product_id,
            date_lastseen = now(),
            place_last = EXCLUDED.place_last,
            zone_last = EXCLUDED.zone_last,
-           tid = COALESCE(EXCLUDED.tid, "Items".tid)
+           tid = COALESCE(EXCLUDED.tid, items.tid)
          RETURNING (xmax = 0) AS inserted`,
         [epc, productId, place ?? null, zone ?? null, tid || null]
       );

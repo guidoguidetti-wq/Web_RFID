@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     // Helper for inserting movements
     const insertMovements = async (conditionClause: string, destPlace: string, destZone: string) => {
         const sql = `
-          INSERT INTO "Movements"
+          INSERT INTO movements
           (mov_epc, mov_dest_place, mov_dest_zone, mov_timestamp, mov_notes, mov_ref, mov_user)
           SELECT
             ii.int_epc,
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
             'INV - ' || $4,
             $6 -- logged user
           FROM "inventory_items" ii
-          LEFT JOIN "Items" i ON ii.int_epc = i.item_id
+          LEFT JOIN items i ON ii.int_epc = i.item_id
           WHERE ii.int_inv_id = $5 AND (${conditionClause})
         `;
         await client.query(sql, [destPlace, destZone, inv.inv_note || '', inv.inv_name, inv_id, mov_user || 'System']);
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     // Helper for updating items
     const updateItemsTable = async (conditionClause: string, destPlace: string, destZone: string) => {
         const sql = `
-          UPDATE "Items"
+          UPDATE items
           SET 
             date_lastseen = NOW(),
             place_last = $1,

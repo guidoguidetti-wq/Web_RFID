@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Check if EPC exists in Items table
-      const itemRes = await query('SELECT 1 FROM "Items" WHERE item_id = $1', [epc]);
+      const itemRes = await query('SELECT 1 FROM items WHERE item_id = $1', [epc]);
       const isKnown = (itemRes.rowCount ?? 0) > 0;
 
       await query(
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
 
       // Get product for this EPC
       const itemRes = await query(
-        'SELECT item_product_id FROM "Items" WHERE item_id = $1',
+        'SELECT item_product_id FROM items WHERE item_id = $1',
         [epc]
       );
 
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
         // Product in checklist → find a lost row for this product and mark expected
         const lostRow = await query(
           `SELECT t.int_epc FROM inventory_items_temp t
-           JOIN "Items" i ON i.item_id = t.int_epc
+           JOIN items i ON i.item_id = t.int_epc
            WHERE t.int_id = $1 AND t.inv_lost = true AND i.item_product_id = $2
            LIMIT 1`,
           [username, productId]

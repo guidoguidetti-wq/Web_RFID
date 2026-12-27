@@ -10,11 +10,11 @@ import { csvResponse, fileStamp, toCsv } from '@/lib/csv';
 export async function GET(req: NextRequest) {
   try {
     const { whereSQL, params } = buildProductWhere(req.nextUrl.searchParams, await getProductColumns());
-    const result = await query(`SELECT * FROM "Products" ${whereSQL} ORDER BY product_id ASC`, params);
+    const result = await query(`SELECT * FROM products ${whereSQL} ORDER BY product_id ASC`, params);
 
     const labels: Record<string, string> = {};
     try {
-      const l = await query('SELECT field_name, label_text FROM "Products_labels"');
+      const l = await query('SELECT field_name, label_text FROM products_labels');
       for (const r of l.rows) {
         const text = String(r.label_text ?? '').replace(/[;\r\n]+/g, ' ').trim();
         if (text) labels[String(r.field_name).toLowerCase()] = text;
