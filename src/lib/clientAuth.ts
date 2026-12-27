@@ -12,6 +12,7 @@ export interface StoredUser {
   role?: string | number | null;
   functions?: string[];
   functionsManaged?: boolean;
+  groups?: Record<string, string>;
 }
 
 export function getStoredUser(): StoredUser | null {

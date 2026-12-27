@@ -15,10 +15,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { fun_label } = await req.json();
+    const { fun_label, fun_des, fun_group } = await req.json();
     const result = await query(
-      'INSERT INTO functions (fun_label) VALUES ($1) RETURNING *',
-      [fun_label]
+      'INSERT INTO functions (fun_label, fun_des, fun_group) VALUES ($1, $2, $3) RETURNING *',
+      [fun_label, fun_des || null, fun_group || null]
     );
     return NextResponse.json(result.rows[0]);
   } catch (error) {
@@ -28,10 +28,10 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const { fun_id, fun_label } = await req.json();
+    const { fun_id, fun_label, fun_des, fun_group } = await req.json();
     const result = await query(
-      'UPDATE functions SET fun_label = $1 WHERE fun_id = $2 RETURNING *',
-      [fun_label, fun_id]
+      'UPDATE functions SET fun_label = $1, fun_des = $2, fun_group = $3 WHERE fun_id = $4 RETURNING *',
+      [fun_label, fun_des || null, fun_group || null, fun_id]
     );
     return NextResponse.json(result.rows[0]);
   } catch (error) {

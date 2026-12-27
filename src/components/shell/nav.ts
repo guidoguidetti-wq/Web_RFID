@@ -96,13 +96,40 @@ export const NAV_SECTIONS: NavSection[] = [
  * managed = l'utente ha righe in users_functions: si mostrano solo le abilitate, anche nessuna.
  * Senza righe (o sessioni di login precedenti, senza il flag) con lista vuota resta tutto visibile.
  */
-export function filterNav(functions: string[] | undefined, managed?: boolean): NavSection[] {
-  if (!Array.isArray(functions) || (functions.length === 0 && !managed)) return NAV_SECTIONS;
+export function filterNav(
+  functions: string[] | undefined,
+  managed?: boolean,
+  groups?: Record<string, string>
+): NavSection[] {
+  const base = groupNav(groups);
+  if (!Array.isArray(functions) || (functions.length === 0 && !managed)) return base;
   const enabled = new Set(functions.map((f) => f.toLowerCase()));
-  return NAV_SECTIONS.map((s) => ({
+  return base.map((s) => ({
     ...s,
     items: s.items.filter((i) => !i.fn || enabled.has(i.fn.toLowerCase())),
   })).filter((s) => s.items.length > 0);
+}
+
+/**
+ * Sezioni del menù secondo functions.fun_group (chiave = fn minuscolo): una voce il cui gruppo
+ * differisce dalla sezione di nav.ts viene spostata nella sezione con quel nome (case-insensitive),
+ * creata in fondo se non esiste. Senza gruppi restano le sezioni di nav.ts.
+ */
+export function groupNav(groups?: Record<string, string>): NavSection[] {
+  if (!groups || Object.keys(groups).length === 0) return NAV_SECTIONS;
+  const sections: NavSection[] = NAV_SECTIONS.map((s) => ({ ...s, items: [] }));
+  const find = (name: string) => sections.find((s) => (s.label ?? '').toLowerCase() === name.toLowerCase());
+  NAV_SECTIONS.forEach((s, idx) => {
+    for (const item of s.items) {
+      const g = item.fn ? groups[item.fn.toLowerCase()]?.trim() : undefined;
+      let target = sections[idx];
+      if (g && g.toLowerCase() !== (s.label ?? '').toLowerCase()) {
+        target = find(g) ?? (sections.push({ label: g, items: [] }), sections[sections.length - 1]);
+      }
+      target.items.push(item);
+    }
+  });
+  return sections.filter((s) => s.items.length > 0);
 }
 
 export function isActive(item: NavItem, pathname: string): boolean {

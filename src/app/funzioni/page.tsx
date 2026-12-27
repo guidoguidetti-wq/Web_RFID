@@ -3,10 +3,16 @@
 import ManagementTable from '@/components/ManagementTable';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
+import { NAV_SECTIONS } from '@/components/shell/nav';
+
+// fun_group = sezione del menù in cui compare la funzione
+const groupOptions = NAV_SECTIONS.filter((s) => s.label).map((s) => ({ label: s.label!, value: s.label! }));
 
 const columns = [
   { key: 'fun_id', label: 'ID', isId: true },
   { key: 'fun_label', label: 'Label Funzione' },
+  { key: 'fun_group', label: 'Sezione Menù', type: 'select' as const, options: groupOptions, allowEmpty: true },
+  { key: 'fun_des', label: 'Descrizione' },
 ];
 
 export default function FunzioniPage() {

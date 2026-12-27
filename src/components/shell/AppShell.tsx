@@ -19,6 +19,7 @@ interface StoredUser {
   place?: string;
   functions?: string[];
   functionsManaged?: boolean;
+  groups?: Record<string, string>;
 }
 
 const itemBase =
@@ -95,7 +96,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [pathname]);
 
-  const sections = useMemo(() => filterNav(user?.functions, user?.functionsManaged), [user]);
+  // Funzioni e sezioni del menù aggiornate dal server (non solo quelle salvate al login)
+  const userId = user?.id;
+  useEffect(() => {
+    if (userId == null) return;
+    let cancelled = false;
+    fetch(`/api/auth/me?id=${userId}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled || d.error || !Array.isArray(d.functions)) return;
+        const cur = JSON.parse(localStorage.getItem('user') || 'null');
+        if (!cur || cur.id !== userId) return;
+        const next = { ...cur, role: d.role, functions: d.functions, functionsManaged: d.functionsManaged, groups: d.groups };
+        localStorage.setItem('user', JSON.stringify(next));
+        setUser(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const sections = useMemo(() => filterNav(user?.functions, user?.functionsManaged, user?.groups), [user]);
 
   const current = useMemo(() => {
     for (const s of sections) {

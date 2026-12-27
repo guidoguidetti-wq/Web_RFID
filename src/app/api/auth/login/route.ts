@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { ensureMenuFunctions } from '@/lib/menuFunctions';
+import { getUserMenu } from '@/lib/menuFunctions';
 
 export async function POST(req: NextRequest) {
   try {
@@ -29,17 +29,12 @@ export async function POST(req: NextRequest) {
       console.log('Login successful for user:', user.usr_name);
 
       // Allinea functions / users_functions alle voci di menù, poi legge le funzioni abilitate
-      await ensureMenuFunctions();
+      // (functionsManaged = l'utente ha righe in users_functions: il menù mostra solo le abilitate, anche nessuna)
       let functions: string[] = [];
-      // true se l'utente ha righe in users_functions: il menù mostra solo le funzioni abilitate (anche nessuna)
       let functionsManaged = false;
+      let groups: Record<string, string> = {};
       try {
-        const fnResult = await query(
-          'SELECT usr_f_label, usr_f_enabled FROM users_functions WHERE usr_f_usr_id = $1',
-          [user.usr_id]
-        );
-        functionsManaged = fnResult.rows.length > 0;
-        functions = fnResult.rows.filter((r: any) => r.usr_f_enabled === true).map((r: any) => r.usr_f_label);
+        ({ functions, functionsManaged, groups } = await getUserMenu(user.usr_id));
       } catch (fnError) {
         console.warn('Could not fetch user functions:', fnError);
       }
@@ -53,6 +48,7 @@ export async function POST(req: NextRequest) {
           role: user.usr_role,
           functions,
           functionsManaged,
+          groups,
         }
       });
     } else {
