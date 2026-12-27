@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, CheckCircle2, Eraser, Loader2, Play, Radio, Save, Search, Square, X } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, Eraser, Loader2, Play, Radio, Save, Search, Square, X, XCircle } from 'lucide-react';
 import CameraScanner from '@/components/CameraScanner';
 import { cn } from '@/lib/utils';
 
@@ -9,6 +9,24 @@ const AUTOSTART_KEY = 'rfid_encoding_autostart';
 const WS_KEY = 'rfid_encoding_ws'; // + id utente: workstation scelta nella pagina
 const POLL_EXTRA_MS = 150; // margine aggiunto a w_job_polling_interval
 const JOB_TIMEOUT_MS = 30000;
+const WRITE_TIMEOUT_MS = 60000; // WRITE: connessione, lettura, scrittura e verifica del tag
+
+/** Encoding Type (configurations.Encoding_Type): 0 = Associazione, 1 = SGTIN-96 WRITE */
+type EncodingType = 0 | 1;
+const ENCODING_TYPES: { value: EncodingType; label: string }[] = [
+  { value: 0, label: 'Associazione' },
+  { value: 1, label: 'SGTIN-96 WRITE' },
+];
+interface JobResult {
+  response: number;
+  text: string | null;
+}
+interface WriteResult {
+  jobId: number;
+  productId: string;
+  response: number;
+  text: string | null;
+}
 
 interface Workstation {
   w_id: number;
@@ -21,6 +39,7 @@ interface Workstation {
 interface Ctx {
   user: { usr_id: number; usr_name: string; usr_def_place: string | null; usr_def_zone: string | null; usr_def_work: number | null };
   workstation: Workstation | null;
+  encodingType?: EncodingType;
 }
 interface Product {
   product_id: string;
@@ -42,12 +61,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const readsUrl = (c: Ctx) => `/api/encoding/reads?wsId=${c.workstation!.w_id}&userId=${c.user.usr_id}`;
 
-/** Segnale sonoro di avvenuta associazione (due toni brevi). */
-function beepOk() {
+/** Segnale sonoro: due toni brevi crescenti (ok) o due toni gravi (errore). */
+function beep(tones: number[] = [880, 1320]) {
   try {
     const AC = window.AudioContext || (window as any).webkitAudioContext;
     const ac = new AC();
-    [880, 1320].forEach((freq, i) => {
+    tones.forEach((freq, i) => {
       const t = ac.currentTime + i * 0.16;
       const o = ac.createOscillator();
       const g = ac.createGain();
@@ -65,6 +84,11 @@ function beepOk() {
     /* audio non disponibile */
   }
 }
+const beepOk = () => beep([880, 1320]);
+const beepKo = () => beep([330, 220]);
+
+/** EPC scritto da RFID_Manager, dal testo di risposta del WRITE ("… SGTIN-96 <EPC> (GTIN …"). */
+const writtenEpc = (text: string | null) => text?.match(/SGTIN-96\s+([0-9A-F]{24})\b/i)?.[1]?.toUpperCase() ?? null;
 
 export default function EncodingPage() {
   const [userId, setUserId] = useState<number | null>(null);
@@ -81,6 +105,8 @@ export default function EncodingPage() {
   const [scanning, setScanning] = useState(false);
   const [workstations, setWorkstations] = useState<Workstation[]>([]);
   const [picker, setPicker] = useState<string | null>(null); // testo per la selezione da codice parziale
+  const [encodingType, setEncodingType] = useState<EncodingType>(0);
+  const [writeResult, setWriteResult] = useState<WriteResult | null>(null);
 
   const codeRef = useRef<HTMLInputElement>(null);
   const phaseRef = useRef<Phase>('idle');
@@ -93,10 +119,12 @@ export default function EncodingPage() {
   const singleStableRef = useRef(0); // giri di polling consecutivi con un solo tag letto
   const autoConfirmRef = useRef<() => void>(() => {});
   const lookingUpRef = useRef(false);
+  const encodingTypeRef = useRef<EncodingType>(0);
 
   useEffect(() => { productRef.current = product; }, [product]);
   useEffect(() => { readsRef.current = reads; }, [reads]);
   useEffect(() => { autostartRef.current = autostart; }, [autostart]);
+  useEffect(() => { encodingTypeRef.current = encodingType; }, [encodingType]);
 
   const ws = ctx?.workstation ?? null;
   const interval = (ws?.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
@@ -134,6 +162,9 @@ export default function EncodingPage() {
         const next: Ctx = chosen ? { ...d, workstation: chosen } : d;
         setCtx(next);
         ctxRef.current = next;
+        const et: EncodingType = d.encodingType === 1 ? 1 : 0;
+        setEncodingType(et);
+        encodingTypeRef.current = et;
         if (!next.workstation) setCtxError("Nessuna workstation di default associata all'utente: selezionala in alto a destra o in Utenti → Default Workstation.");
       })
       .catch((e) => setCtxError(e.message));
@@ -161,31 +192,38 @@ export default function EncodingPage() {
   };
 
   // ─── Jobs RFID_Manager ────────────────────────────────────────────────────
-  /** Accoda un comando e attende che RFID_Manager lo esegua. Ritorna j_response (1 ok, 2 errore). */
-  const runJob = useCallback(
-    async (command: string): Promise<number> => {
+  /**
+   * Accoda un comando (con j_param opzionale) e attende che RFID_Manager lo esegua.
+   * Ritorna j_response (1 ok, 2 errore) e j_responsetext.
+   */
+  const runJobFull = useCallback(
+    async (command: string, param?: string, timeoutMs = JOB_TIMEOUT_MS): Promise<JobResult & { jobId: number }> => {
       const c = ctxRef.current;
       if (!c?.workstation) throw new Error('Workstation non configurata');
-      setStep(`${command}…`);
+      setStep(`${command}${param ? ` ${param}` : ''}…`);
       const res = await fetch('/api/encoding/job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wsId: c.workstation.w_id, userId: c.user.usr_id, command }),
+        body: JSON.stringify({ wsId: c.workstation.w_id, userId: c.user.usr_id, command, param }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || `Errore invio ${command}`);
       const started = Date.now();
       const wait = (c.workstation.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
-      while (Date.now() - started < JOB_TIMEOUT_MS) {
+      while (Date.now() - started < timeoutMs) {
         await sleep(wait);
         const s = await fetch(`/api/encoding/job?id=${d.j_id}`).then((r) => r.json());
         // j_done passa a true quando RFID_Manager prende il job; j_response quando l'ha eseguito
-        if (s.j_done && (s.j_response === 1 || s.j_response === 2)) return s.j_response;
+        if (s.j_done && (s.j_response === 1 || s.j_response === 2)) {
+          return { jobId: d.j_id, response: s.j_response, text: s.j_responsetext ?? null };
+        }
       }
-      throw new Error(`${command}: nessuna risposta da RFID_Manager entro ${JOB_TIMEOUT_MS / 1000}s. Verifica che sia in esecuzione e in polling.`);
+      throw new Error(`${command}: nessuna risposta da RFID_Manager entro ${timeoutMs / 1000}s. Verifica che sia in esecuzione e in polling.`);
     },
     []
   );
+
+  const runJob = useCallback(async (command: string): Promise<number> => (await runJobFull(command)).response, [runJobFull]);
 
   // ─── Letture (items_manager) ──────────────────────────────────────────────
   const fetchReads = useCallback(async () => {
@@ -243,6 +281,7 @@ export default function EncodingPage() {
   const start = useCallback(async () => {
     if (phaseRef.current !== 'idle') return;
     setMsg(null);
+    setWriteResult(null);
     setPhaseBoth('starting');
     try {
       await clearReadsTable();
@@ -366,6 +405,7 @@ export default function EncodingPage() {
       setMsg({ kind: 'error', text: 'Nessun EPC letto da registrare.' });
       return;
     }
+    if (encodingTypeRef.current === 1) return writeSave(auto);
     const others = reads.filter((r) => r.current_product && r.current_product !== product.product_id);
     const lines = [`Associare ${reads.length} EPC al prodotto ${product.product_id}?`];
     if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag.`);
@@ -416,6 +456,71 @@ export default function EncodingPage() {
     }
   };
 
+  /**
+   * Encoding Type 1 (SGTIN-96 WRITE): READ STOP + DISCONNECT, poi job WRITE con j_param = codice prodotto.
+   * RFID_Manager connette il reader, verifica che nel campo ci sia un solo tag, scrive e verifica l'EPC
+   * SGTIN-96 e disconnette. Esito da j_response (1 ok, 2 ko) e j_responsetext.
+   */
+  const writeSave = async (auto: boolean) => {
+    const product = productRef.current;
+    const ctx = ctxRef.current;
+    const reads = readsRef.current;
+    if (!product || !ctx?.workstation) return;
+    const lines = [`Scrivere un EPC SGTIN-96 del prodotto ${product.product_id} nel tag presente nel campo del reader?`];
+    if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag. La scrittura richiede un solo tag nel campo del reader.`);
+    if (!auto && !window.confirm(lines.join('\n\n'))) return;
+
+    await stopReader();
+    setPhaseBoth('saving');
+    try {
+      const latest = await fetch(readsUrl(ctx)).then((r) => r.json());
+      const rows: Read[] = Array.isArray(latest) && latest.length ? latest : reads;
+      if (auto && rows.length !== 1) {
+        readsRef.current = rows;
+        setReads(rows);
+        setMsg({ kind: 'error', text: `Scrittura automatica annullata: letti ${rows.length} tag. Verifica e premi CONFIRM.` });
+        return;
+      }
+      setMsg(null);
+      setWriteResult(null);
+      const r = await runJobFull('WRITE', product.product_id, WRITE_TIMEOUT_MS);
+      setWriteResult({ jobId: r.jobId, productId: product.product_id, response: r.response, text: r.text });
+      if (r.response !== 1) {
+        beepKo();
+        return;
+      }
+      // Tag scritto: registra il nuovo EPC in Items per il prodotto (place/zone dell'utente)
+      const epc = writtenEpc(r.text);
+      if (epc) {
+        setStep('Registrazione item…');
+        const res = await fetch('/api/encoding/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            productId: product.product_id,
+            userId: ctx.user.usr_id,
+            wsId: ctx.workstation!.w_id,
+            epcs: [{ epc, tid: rows.length === 1 ? rows[0].im_tid : null }],
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(`Tag scritto, ma registrazione in Items non riuscita: ${d.error || res.status}`);
+      } else {
+        setMsg({ kind: 'info', text: 'Tag scritto, ma EPC non riconosciuto nella risposta: item non registrato in Items.' });
+      }
+      await clearReadsTable(); // le letture con il vecchio EPC non servono più
+      beepOk();
+      await refreshCount(product.product_id);
+      setCode('');
+      codeRef.current?.focus();
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
+    } finally {
+      setStep('');
+      setPhaseBoth('idle');
+    }
+  };
+
   autoConfirmRef.current = () => {
     confirmSave(true);
   };
@@ -448,7 +553,11 @@ export default function EncodingPage() {
         <div>
           <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Operazioni</p>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Encoding</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">Associazione dei tag RFID letti al prodotto selezionato.</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            {encodingType === 1
+              ? 'Scrittura nel tag di un EPC SGTIN-96 del prodotto selezionato.'
+              : 'Associazione dei tag RFID letti al prodotto selezionato.'}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {ctx && (
@@ -474,6 +583,26 @@ export default function EncodingPage() {
                   {ws.w_reader} · {ws.w_job_polling_interval ?? 1500} ms
                 </span>
               )}
+            </label>
+          )}
+          {ctx && (
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-3" title="Encoding Type (configurations.Encoding_Type)">
+              <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">Encoding Type</span>
+              <select
+                value={encodingType}
+                onChange={(e) => {
+                  setEncodingType(Number(e.target.value) === 1 ? 1 : 0);
+                  setWriteResult(null);
+                }}
+                disabled={phase !== 'idle'}
+                className="rounded-md border-0 bg-transparent py-1 pr-7 pl-1 font-medium disabled:opacity-60"
+              >
+                {ENCODING_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.value} · {t.label}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 select-none">
@@ -595,13 +724,38 @@ export default function EncodingPage() {
           disabled={!product || !reads.length || busy}
           className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
         >
-          <Save className="size-4" /> CONFIRM / SAVE
+          <Save className="size-4" /> {encodingType === 1 ? 'CONFIRM / WRITE' : 'CONFIRM / SAVE'}
         </button>
         <span className="ml-2 flex items-center gap-2 text-sm text-muted-foreground">
           {busy && <Loader2 className="size-4 animate-spin" />}
           {phase === 'reading' ? 'Lettura in corso…' : step}
         </span>
       </div>
+
+      {writeResult && (
+        <div
+          className={cn(
+            'flex items-start gap-3 rounded-xl border p-4',
+            writeResult.response === 1 ? 'border-emerald-300 bg-emerald-50' : 'border-red-300 bg-red-50'
+          )}
+        >
+          <span
+            className={cn(
+              'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold text-white',
+              writeResult.response === 1 ? 'bg-emerald-700' : 'bg-red-700'
+            )}
+          >
+            {writeResult.response === 1 ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
+            {writeResult.response === 1 ? 'OK' : 'KO'}
+          </span>
+          <div className="min-w-0 text-sm">
+            <p className={cn('font-semibold', writeResult.response === 1 ? 'text-emerald-800' : 'text-red-700')}>
+              WRITE {writeResult.productId} · job {writeResult.jobId} · j_response {writeResult.response}
+            </p>
+            <p className="mt-0.5 font-mono text-xs break-all text-gray-700">{writeResult.text || '(j_responsetext vuoto)'}</p>
+          </div>
+        </div>
+      )}
 
       {msg && (
         <p

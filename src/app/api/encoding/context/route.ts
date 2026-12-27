@@ -21,7 +21,13 @@ export async function GET(req: NextRequest) {
       );
       workstation = w.rows[0] ?? null;
     }
-    return NextResponse.json({ user, workstation });
+    // Encoding_Type dell'utente (configurations): 0 = Associazione, 1 = SGTIN-96 WRITE
+    const cfg = await query(
+      `SELECT config_value FROM configurations WHERE usr_id = $1 AND lower(config_key) = 'encoding_type' LIMIT 1`,
+      [userId]
+    );
+    const encodingType = String(cfg.rows[0]?.config_value ?? '').trim() === '1' ? 1 : 0;
+    return NextResponse.json({ user, workstation, encodingType });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
