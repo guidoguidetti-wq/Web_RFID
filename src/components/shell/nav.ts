@@ -19,6 +19,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+/**
+ * Voci di menù. Ogni nuova voce deve avere `fn`: all'avvio `src/lib/menuFunctions.ts` la inserisce in
+ * `functions` e la collega a tutti gli utenti in `users_functions` (abilitata per gli admin).
+ */
 export interface NavItem {
   href: string;
   label: string;
@@ -61,7 +65,7 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     label: 'Operazioni',
-    items: [{ href: '/encoding', label: 'Encoding', icon: Radio }],
+    items: [{ href: '/encoding', label: 'Encoding', icon: Radio, fn: 'Encoding' }],
   },
   {
     label: 'Controllo Accessi',
@@ -74,8 +78,8 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Settings',
     items: [
-      { href: '/workstations', label: 'Workstations', icon: MonitorCog },
-      { href: '/jobs', label: 'Jobs Managers', icon: ListTodo },
+      { href: '/workstations', label: 'Workstations', icon: MonitorCog, fn: 'Workstations' },
+      { href: '/jobs', label: 'Jobs Managers', icon: ListTodo, fn: 'Jobs Managers' },
     ],
   },
   {

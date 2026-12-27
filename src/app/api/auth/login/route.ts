@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { ensureMenuFunctions } from '@/lib/menuFunctions';
 
 export async function POST(req: NextRequest) {
   try {
@@ -27,7 +28,8 @@ export async function POST(req: NextRequest) {
       const user = result.rows[0];
       console.log('Login successful for user:', user.usr_name);
 
-      // Fetch enabled functions for this user
+      // Allinea functions / users_functions alle voci di menù, poi legge le funzioni abilitate
+      await ensureMenuFunctions();
       let functions: string[] = [];
       try {
         const fnResult = await query(

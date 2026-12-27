@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { requireAdmin } from '@/lib/adminGuard';
+import { ensureMenuFunctions } from '@/lib/menuFunctions';
 
 export async function GET() {
   try {
+    await ensureMenuFunctions();
     const result = await query('SELECT * FROM functions ORDER BY fun_id ASC');
     return NextResponse.json(result.rows);
   } catch (error) {

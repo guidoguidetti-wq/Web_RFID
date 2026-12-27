@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { ensureMenuFunctions } from '@/lib/menuFunctions';
 
 async function syncUserFunctions(usrId: string) {
   await query(
@@ -20,6 +21,7 @@ export async function GET(req: NextRequest) {
     if (!usrId) {
       return NextResponse.json({ error: 'usr_id richiesto' }, { status: 400 });
     }
+    await ensureMenuFunctions();
     await syncUserFunctions(usrId);
     const result = await query(
       'SELECT * FROM users_functions WHERE usr_f_usr_id = $1 ORDER BY usr_f_fun_id ASC',
