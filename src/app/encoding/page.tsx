@@ -414,11 +414,6 @@ export default function EncodingPage() {
       setMsg({ kind: 'error', text: 'Nessun EPC letto da registrare.' });
       return;
     }
-    const others = reads.filter((r) => r.current_product && r.current_product !== product.product_id);
-    const lines = [`Associare ${reads.length} EPC al prodotto ${product.product_id}?`];
-    if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag.`);
-    if (others.length) lines.push(`${others.length} EPC sono già associati ad altri prodotti e verranno riassegnati.`);
-    if (!auto && !window.confirm(lines.join('\n\n'))) return;
 
     await stopReader();
     setPhaseBoth('saving');
@@ -474,8 +469,6 @@ export default function EncodingPage() {
     const product = productRef.current;
     const ctx = ctxRef.current;
     if (!product || !ctx?.workstation || (phaseRef.current !== 'idle' && phaseRef.current !== 'reading')) return;
-    const q = `Scrivere un EPC SGTIN-96 del prodotto ${product.product_id} nel tag presente nel campo del reader?\n\nNel campo del reader deve esserci un solo tag.`;
-    if (!auto && !window.confirm(q)) return;
 
     if (phaseRef.current === 'reading' || connectedRef.current) await stopReader();
     setPhaseBoth('saving');
