@@ -47,7 +47,7 @@ export default function UtentiPage() {
   const columns = [
     { key: 'usr_id', label: 'ID', isId: true },
     { key: 'usr_name', label: 'Username' },
-    { key: 'usr_pwd', label: 'Password', type: 'password' as const },
+    { key: 'usr_pwd', label: 'Password', type: 'password' as const, revealable: isAdmin },
     {
       key: 'usr_role',
       label: 'Ruolo',

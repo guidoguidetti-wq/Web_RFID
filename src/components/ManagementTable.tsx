@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Pencil, Trash2, Plus, X, Save } from 'lucide-react';
+import { Pencil, Trash2, Plus, X, Save, Eye, EyeOff } from 'lucide-react';
 import { useIsAdmin } from '@/lib/clientAuth';
 
 interface Column {
@@ -16,6 +16,8 @@ interface Column {
   resets?: string[];
   /** Consente di lasciare il campo vuoto (select) */
   allowEmpty?: boolean;
+  /** Password visualizzabile (pulsante occhio), es. solo per gli admin */
+  revealable?: boolean;
 }
 
 interface ExtraAction {
@@ -34,6 +36,15 @@ interface ManagementTableProps {
 export default function ManagementTable({ title, columns, apiEndpoint, extraActions }: ManagementTableProps) {
   const isAdmin = useIsAdmin();
   const [data, setData] = useState<any[]>([]);
+  // Password visualizzate ("<id>:<colonna>")
+  const [revealed, setRevealed] = useState<Set<string>>(new Set());
+  const toggleReveal = (k: string) =>
+    setRevealed((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
   const [loading, setLoading] = useState(true);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [newItem, setNewItem] = useState<any>(null);
@@ -133,6 +144,25 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
               {columns.map((col) => (
                 <th key={col.key} className="px-6 py-4 text-sm font-semibold text-gray-600">
                   {col.label}
+                  {col.type === 'password' && col.revealable && (() => {
+                    const idKey = columns.find(c => c.isId)?.key ?? 'id';
+                    const keys = data.map((it, i) => `${it[idKey] ?? i}:${col.key}`);
+                    const all = keys.length > 0 && keys.every((k) => revealed.has(k));
+                    return (
+                      <button
+                        type="button"
+                        title={all ? 'Nascondi tutte le password' : 'Mostra tutte le password'}
+                        onClick={() => setRevealed((prev) => {
+                          const next = new Set(prev);
+                          keys.forEach((k) => (all ? next.delete(k) : next.add(k)));
+                          return next;
+                        })}
+                        className="ml-2 inline-flex align-middle text-gray-400 hover:text-gray-700"
+                      >
+                        {all ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    );
+                  })()}
                 </th>
               ))}
               <th className="px-6 py-4 text-sm font-semibold text-gray-600 text-right">Azioni</th>
@@ -178,8 +208,10 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
                           renderSelect(col, editingItem, setEditingItem)
                         ) : (
                           <input
-                            type={col.type || 'text'}
+                            type={col.type === 'password' && col.revealable ? 'text' : col.type || 'text'}
                             className="w-full p-2 border border-blue-300 rounded"
+                            placeholder={col.type === 'password' && !col.revealable ? 'invariata' : undefined}
+                            autoComplete={col.type === 'password' ? 'new-password' : undefined}
                             value={editingItem[col.key] || ''}
                             disabled={col.isId}
                             onChange={(e) => setEditingItem({ ...editingItem, [col.key]: e.target.value })}
@@ -200,7 +232,21 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
                   <>
                     {columns.map((col) => (
                       <td key={col.key} className="px-6 py-4 text-sm text-gray-700">
-                        {col.type === 'password' ? '********' : (
+                        {col.type === 'password' ? (
+                          col.revealable ? (
+                            <span className="inline-flex items-center gap-2">
+                              <span className="font-mono">{revealed.has(`${idVal}:${col.key}`) ? item[col.key] ?? '' : '********'}</span>
+                              <button
+                                type="button"
+                                title={revealed.has(`${idVal}:${col.key}`) ? 'Nascondi password' : 'Mostra password'}
+                                onClick={() => toggleReveal(`${idVal}:${col.key}`)}
+                                className="text-gray-400 hover:text-gray-700"
+                              >
+                                {revealed.has(`${idVal}:${col.key}`) ? <EyeOff size={16} /> : <Eye size={16} />}
+                              </button>
+                            </span>
+                          ) : '********'
+                        ) : (
                           col.type === 'select' 
                             ? optionsFor(col, item).find(o => String(o.value) === String(item[col.key]))?.label || item[col.key]
                             : item[col.key]
