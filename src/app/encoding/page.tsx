@@ -53,6 +53,8 @@ interface Read {
   im_rssi: string | number | null;
   im_timestamp: string;
   current_product: string | null;
+  written?: boolean; // EPC scritto con WRITE SGTIN-96
+  previous_epc?: string | null; // EPC del tag prima della scrittura
 }
 type Phase = 'idle' | 'starting' | 'reading' | 'stopping' | 'saving';
 type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
@@ -89,6 +91,8 @@ const beepKo = () => beep([330, 220]);
 
 /** EPC scritto da RFID_Manager, dal testo di risposta del WRITE ("… SGTIN-96 <EPC> (GTIN …"). */
 const writtenEpc = (text: string | null) => text?.match(/SGTIN-96\s+([0-9A-F]{24})\b/i)?.[1]?.toUpperCase() ?? null;
+/** EPC del tag prima della scrittura ("… previous EPC <EPC>"). */
+const previousEpc = (text: string | null) => text?.match(/previous EPC\s+([0-9A-F]+)/i)?.[1]?.toUpperCase() ?? null;
 
 export default function EncodingPage() {
   const [userId, setUserId] = useState<number | null>(null);
@@ -381,7 +385,11 @@ export default function EncodingPage() {
       }
       setProduct(d);
       productRef.current = d;
-      if (autostartRef.current && phaseRef.current === 'idle' && ctxRef.current?.workstation) start();
+      if (autostartRef.current && phaseRef.current === 'idle' && ctxRef.current?.workstation) {
+        // SGTIN-96 WRITE: niente lettura, la scrittura parte subito
+        if (encodingTypeRef.current === 1) writeSave(true);
+        else start();
+      }
     } catch (e: any) {
       setMsg({ kind: 'error', text: e.message });
     } finally {
@@ -401,11 +409,11 @@ export default function EncodingPage() {
     const ctx = ctxRef.current;
     const reads = readsRef.current;
     if (!product || !ctx?.workstation) return;
+    if (encodingTypeRef.current === 1) return writeSave(auto);
     if (!reads.length) {
       setMsg({ kind: 'error', text: 'Nessun EPC letto da registrare.' });
       return;
     }
-    if (encodingTypeRef.current === 1) return writeSave(auto);
     const others = reads.filter((r) => r.current_product && r.current_product !== product.product_id);
     const lines = [`Associare ${reads.length} EPC al prodotto ${product.product_id}?`];
     if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag.`);
@@ -457,32 +465,25 @@ export default function EncodingPage() {
   };
 
   /**
-   * Encoding Type 1 (SGTIN-96 WRITE): READ STOP + DISCONNECT, poi job WRITE con j_param = codice prodotto.
+   * Encoding Type 1 (SGTIN-96 WRITE): nessuna lettura con START, CONFIRM invia direttamente il job WRITE
+   * con j_param = codice prodotto (READ STOP + DISCONNECT prima, solo se il reader è ancora attivo).
    * RFID_Manager connette il reader, verifica che nel campo ci sia un solo tag, scrive e verifica l'EPC
    * SGTIN-96 e disconnette. Esito da j_response (1 ok, 2 ko) e j_responsetext.
    */
   const writeSave = async (auto: boolean) => {
     const product = productRef.current;
     const ctx = ctxRef.current;
-    const reads = readsRef.current;
-    if (!product || !ctx?.workstation) return;
-    const lines = [`Scrivere un EPC SGTIN-96 del prodotto ${product.product_id} nel tag presente nel campo del reader?`];
-    if (reads.length > 1) lines.push(`Attenzione: sono stati letti ${reads.length} tag. La scrittura richiede un solo tag nel campo del reader.`);
-    if (!auto && !window.confirm(lines.join('\n\n'))) return;
+    if (!product || !ctx?.workstation || (phaseRef.current !== 'idle' && phaseRef.current !== 'reading')) return;
+    const q = `Scrivere un EPC SGTIN-96 del prodotto ${product.product_id} nel tag presente nel campo del reader?\n\nNel campo del reader deve esserci un solo tag.`;
+    if (!auto && !window.confirm(q)) return;
 
-    await stopReader();
+    if (phaseRef.current === 'reading' || connectedRef.current) await stopReader();
     setPhaseBoth('saving');
     try {
-      const latest = await fetch(readsUrl(ctx)).then((r) => r.json());
-      const rows: Read[] = Array.isArray(latest) && latest.length ? latest : reads;
-      if (auto && rows.length !== 1) {
-        readsRef.current = rows;
-        setReads(rows);
-        setMsg({ kind: 'error', text: `Scrittura automatica annullata: letti ${rows.length} tag. Verifica e premi CONFIRM.` });
-        return;
-      }
       setMsg(null);
       setWriteResult(null);
+      readsRef.current = [];
+      setReads([]);
       const r = await runJobFull('WRITE', product.product_id, WRITE_TIMEOUT_MS);
       setWriteResult({ jobId: r.jobId, productId: product.product_id, response: r.response, text: r.text });
       if (r.response !== 1) {
@@ -500,7 +501,7 @@ export default function EncodingPage() {
             productId: product.product_id,
             userId: ctx.user.usr_id,
             wsId: ctx.workstation!.w_id,
-            epcs: [{ epc, tid: rows.length === 1 ? rows[0].im_tid : null }],
+            epcs: [{ epc, tid: null }],
           }),
         });
         const d = await res.json();
@@ -508,7 +509,22 @@ export default function EncodingPage() {
       } else {
         setMsg({ kind: 'info', text: 'Tag scritto, ma EPC non riconosciuto nella risposta: item non registrato in Items.' });
       }
-      await clearReadsTable(); // le letture con il vecchio EPC non servono più
+      await clearReadsTable(); // eventuali letture precedenti non servono più
+      if (epc) {
+        // Griglia: EPC scritto e verificato da RFID_Manager
+        const row: Read = {
+          im_id: r.jobId,
+          im_epc: epc,
+          im_tid: null,
+          im_rssi: null,
+          im_timestamp: new Date().toISOString(),
+          current_product: product.product_id,
+          written: true,
+          previous_epc: previousEpc(r.text),
+        };
+        readsRef.current = [row];
+        setReads([row]);
+      }
       beepOk();
       await refreshCount(product.product_id);
       setCode('');
@@ -543,7 +559,8 @@ export default function EncodingPage() {
   }, []);
 
   const busy = phase === 'starting' || phase === 'stopping' || phase === 'saving';
-  const canStart = !!product && !!ws && phase === 'idle';
+  const isWrite = encodingType === 1;
+  const canStart = !isWrite && !!product && !!ws && phase === 'idle';
   const others = product ? reads.filter((r) => r.current_product && r.current_product !== product.product_id).length : 0;
 
   // ─── Render ───────────────────────────────────────────────────────────────
@@ -707,7 +724,7 @@ export default function EncodingPage() {
         </button>
         <button
           onClick={stop}
-          disabled={!(phase === 'reading' || (phase === 'idle' && connectedRef.current))}
+          disabled={isWrite ? !(phase === 'idle' && connectedRef.current) : !(phase === 'reading' || (phase === 'idle' && connectedRef.current))}
           className="flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50"
         >
           <Square className="size-4" /> STOP
@@ -721,7 +738,7 @@ export default function EncodingPage() {
         </button>
         <button
           onClick={() => confirmSave()}
-          disabled={!product || !reads.length || busy}
+          disabled={isWrite ? !product || !ws || phase !== 'idle' : !product || !reads.length || busy}
           className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
         >
           <Save className="size-4" /> {encodingType === 1 ? 'CONFIRM / WRITE' : 'CONFIRM / SAVE'}
@@ -808,7 +825,12 @@ export default function EncodingPage() {
                     <td className="px-4 py-2 text-right tabular-nums">{r.im_rssi != null ? Number(r.im_rssi).toFixed(1) : '—'}</td>
                     <td className="px-4 py-2 tabular-nums">{r.im_timestamp ? new Date(r.im_timestamp).toLocaleTimeString('it-IT') : '—'}</td>
                     <td className="px-4 py-2">
-                      {!r.current_product ? (
+                      {r.written ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Scritto SGTIN-96</span>
+                          {r.previous_epc && <span className="font-mono text-[11px] text-muted-foreground">prima: {r.previous_epc}</span>}
+                        </span>
+                      ) : !r.current_product ? (
                         <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">Nuovo</span>
                       ) : same ? (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Già associato</span>
@@ -824,7 +846,13 @@ export default function EncodingPage() {
         </div>
         {!reads.length && (
           <p className="p-8 text-center text-sm text-muted-foreground">
-            {phase === 'reading' ? 'In attesa di tag…' : 'Nessuna lettura. Seleziona un prodotto e premi START.'}
+            {phase === 'reading'
+              ? 'In attesa di tag…'
+              : isWrite
+                ? phase === 'saving'
+                  ? 'Scrittura del tag in corso…'
+                  : 'Nessun tag scritto. Seleziona un prodotto, appoggia un solo tag sul reader e premi CONFIRM / WRITE.'
+                : 'Nessuna lettura. Seleziona un prodotto e premi START.'}
           </p>
         )}
         {others > 0 && (
