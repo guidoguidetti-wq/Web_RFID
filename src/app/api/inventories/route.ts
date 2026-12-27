@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, pool } from '@/lib/db';
+import { requireAdmin } from '@/lib/adminGuard';
 
 export async function GET(req: NextRequest) {
   try {
@@ -128,6 +129,8 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

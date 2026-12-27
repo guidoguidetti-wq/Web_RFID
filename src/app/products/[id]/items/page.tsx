@@ -3,8 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Trash2, ArrowLeft, Activity } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 export default function ProductItemsPage() {
+  const isAdmin = useIsAdmin();
   const { id } = useParams();
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
@@ -88,13 +90,15 @@ export default function ProductItemsPage() {
                       >
                         <Activity size={20} />
                       </button>
-                      <button 
-                        onClick={() => handleDeleteItem(item.item_id || item.id)} 
-                        className="text-red-600 hover:text-red-800 p-2 rounded-full hover:bg-red-100 transition"
-                        title="Elimina Item"
-                      >
-                        <Trash2 size={20} />
-                      </button>
+                      {isAdmin && (
+                        <button 
+                          onClick={() => handleDeleteItem(item.item_id || item.id)} 
+                          className="text-red-600 hover:text-red-800 p-2 rounded-full hover:bg-red-100 transition"
+                          title="Elimina Item"
+                        >
+                          <Trash2 size={20} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

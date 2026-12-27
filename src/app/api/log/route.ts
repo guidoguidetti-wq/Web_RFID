@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { requireAdmin } from '@/lib/adminGuard';
 
 export async function GET(req: NextRequest) {
   try {
@@ -23,7 +24,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     await query('DELETE FROM log');
     return NextResponse.json({ ok: true });

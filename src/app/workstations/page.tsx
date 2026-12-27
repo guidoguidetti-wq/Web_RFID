@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, X, Save, Cpu, Cable, Wifi } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 type Row = Record<string, any>;
 
@@ -73,6 +74,7 @@ function Section({ title, icon: Icon, children }: { title: string; icon?: React.
 }
 
 export default function WorkstationsPage() {
+  const isAdmin = useIsAdmin();
   const [rows, setRows] = useState<Row[]>([]);
   const [places, setPlaces] = useState<Row[]>([]);
   const [zones, setZones] = useState<Row[]>([]);
@@ -248,9 +250,11 @@ export default function WorkstationsPage() {
                       <button onClick={() => setEditing({ ...w })} title="Modifica" className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
                         <Pencil className="size-4" />
                       </button>
-                      <button onClick={() => remove(w)} title="Elimina" className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive">
-                        <Trash2 className="size-4" />
-                      </button>
+                      {isAdmin && (
+                        <button onClick={() => remove(w)} title="Elimina" className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive">
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

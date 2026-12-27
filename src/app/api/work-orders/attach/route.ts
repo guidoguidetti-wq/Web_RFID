@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { del } from '@vercel/blob';
 import { query } from '@/lib/db';
+import { requireAdmin } from '@/lib/adminGuard';
 
 const ALLOWED_TYPES = ['Immagine Principale', 'Files (Manuali)', 'Altro'] as const;
 
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest) {
 
 // ── DELETE – rimuove da Vercel Blob e da DB ───────────────────────────────────
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

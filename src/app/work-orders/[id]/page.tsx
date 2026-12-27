@@ -7,6 +7,7 @@ import {
   Loader2, AlertTriangle, CheckCircle2, Package,
   Printer, Hash, CheckCheck,
 } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface WorkOrder {
@@ -45,6 +46,7 @@ const PRIORITY_STYLE: Record<string, string> = {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const isAdmin = useIsAdmin();
   const { id } = use(params);
   const router = useRouter();
 
@@ -360,10 +362,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                               className="text-blue-500 hover:text-blue-700 p-1 rounded hover:bg-blue-50" title="Modifica">
                               <Pencil size={14} />
                             </button>
-                            <button onClick={() => setDeleteId(raw.wor_id)}
-                              className="text-red-400 hover:text-red-600 p-1 rounded hover:bg-red-50" title="Elimina">
-                              <Trash2 size={14} />
-                            </button>
+                            {isAdmin && (
+                              <button onClick={() => setDeleteId(raw.wor_id)}
+                                className="text-red-400 hover:text-red-600 p-1 rounded hover:bg-red-50" title="Elimina">
+                                <Trash2 size={14} />
+                              </button>
+                            )}
                           </>
                         )}
                       </div>

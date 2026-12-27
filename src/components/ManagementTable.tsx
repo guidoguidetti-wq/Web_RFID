@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Pencil, Trash2, Plus, X, Save } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 interface Column {
   key: string;
@@ -31,6 +32,7 @@ interface ManagementTableProps {
 }
 
 export default function ManagementTable({ title, columns, apiEndpoint, extraActions }: ManagementTableProps) {
+  const isAdmin = useIsAdmin();
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingItem, setEditingItem] = useState<any>(null);
@@ -220,12 +222,14 @@ export default function ManagementTable({ title, columns, apiEndpoint, extraActi
                         <button onClick={() => setEditingItem(item)} className="text-blue-600 hover:text-blue-800">
                           <Pencil size={18} />
                         </button>
-                        <button
-                          onClick={() => handleDelete(idVal)}
-                          className="text-red-600 hover:text-red-800"
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => handleDelete(idVal)}
+                            className="text-red-600 hover:text-red-800"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </>

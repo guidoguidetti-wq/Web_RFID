@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Box, X, Save, Pencil, Trash2 } from 'lucide-react';
+import { Box, X, Save, Pencil, Trash2, ArrowLeftRight } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 interface ProductLabel {
   pr_fld: string;
@@ -31,6 +32,7 @@ interface ProductGridProps {
 }
 
 export default function ProductGrid({ products, labels, pagination, filters, onPageChange, onFilterChange, onProductAdded, onRefresh, isAddModalOpen, onCloseAddModal }: ProductGridProps) {
+  const isAdmin = useIsAdmin();
   const router = useRouter();
   const [isEditing, setIsEditing] = useState(false);
   const [currentProduct, setCurrentProduct] = useState<any>({});
@@ -224,21 +226,25 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
           </button>
         )}
         <div className="flex-1" />
-        <button
-          onClick={() => runDelete({ ids: Array.from(selected) })}
-          disabled={selected.size === 0 || deleting}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Trash2 size={12} /> Elimina selezionati ({selected.size})
-        </button>
-        <button
-          onClick={() => runDelete({ filters })}
-          disabled={pagination.total === 0 || deleting}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-red-700 text-white hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
-          title={activeFilters.length > 0 ? 'Elimina tutti i prodotti che soddisfano i filtri' : 'Nessun filtro attivo: elimina TUTTI i prodotti'}
-        >
-          <Trash2 size={12} /> {activeFilters.length > 0 ? `Elimina filtrati (${pagination.total})` : `Elimina tutti (${pagination.total})`}
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => runDelete({ ids: Array.from(selected) })}
+            disabled={selected.size === 0 || deleting}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Trash2 size={12} /> Elimina selezionati ({selected.size})
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            onClick={() => runDelete({ filters })}
+            disabled={pagination.total === 0 || deleting}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-red-700 text-white hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={activeFilters.length > 0 ? 'Elimina tutti i prodotti che soddisfano i filtri' : 'Nessun filtro attivo: elimina TUTTI i prodotti'}
+          >
+            <Trash2 size={12} /> {activeFilters.length > 0 ? `Elimina filtrati (${pagination.total})` : `Elimina tutti (${pagination.total})`}
+          </button>
+        )}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
@@ -314,19 +320,28 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
                           <Box size={14} />
                         </button>
                         <button
+                          onClick={() => router.push(`/movimenti?product=${encodeURIComponent(product.product_id || product.id)}`)}
+                          className="text-teal-600 hover:text-teal-800 p-0.5 rounded hover:bg-teal-100 transition"
+                          title="Movimenti degli EPC del prodotto"
+                        >
+                          <ArrowLeftRight size={14} />
+                        </button>
+                        <button
                           onClick={() => openEditModal(product)}
                           className="text-yellow-600 hover:text-yellow-800 p-0.5 rounded hover:bg-yellow-100 transition"
                           title="Edit"
                         >
                           <Pencil size={14} />
                         </button>
-                        <button
-                          onClick={() => handleDeleteProduct(product.product_id || product.id)}
-                          className="text-red-600 hover:text-red-800 p-0.5 rounded hover:bg-red-100 transition"
-                          title="Delete"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => handleDeleteProduct(product.product_id || product.id)}
+                            className="text-red-600 hover:text-red-800 p-0.5 rounded hover:bg-red-100 transition"
+                            title="Delete"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                     </div>
                   </td>
                 </tr>

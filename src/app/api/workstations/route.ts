@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, pool } from '@/lib/db';
+import { requireAdmin } from '@/lib/adminGuard';
 
 interface ColInfo { name: string; type: string }
 
@@ -74,6 +75,8 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const id = parseInt(new URL(req.url).searchParams.get('id') || '', 10);
   if (!id) return NextResponse.json({ error: 'ID mancante' }, { status: 400 });
   const client = await pool.connect();

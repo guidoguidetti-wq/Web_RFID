@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import { Pencil, Trash2, Plus, X, Save, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 const PK = 'ckp_id';
 const FK = 'ckp_chl_id';
@@ -30,6 +31,7 @@ function productDescription(item: Item): string {
 }
 
 export default function ChecklistItemsPage() {
+  const isAdmin = useIsAdmin();
   const params  = useParams();
   const chkId   = params.id as string;
 
@@ -165,7 +167,9 @@ export default function ChecklistItemsPage() {
                       <td className="px-2 py-0.5 text-right">
                         <div className="flex justify-end gap-1">
                           <button onClick={() => setEditingItem({ ...item })} className="text-blue-600 hover:text-blue-800"><Pencil size={13} /></button>
-                          <button onClick={() => handleDelete(item.ckp_id)} className="text-red-600 hover:text-red-800"><Trash2 size={13} /></button>
+                          {isAdmin && (
+                            <button onClick={() => handleDelete(item.ckp_id)} className="text-red-600 hover:text-red-800"><Trash2 size={13} /></button>
+                          )}
                         </div>
                       </td>
                     </>

@@ -3,8 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ClipboardList, Plus, Pencil, Lock, Trash2, Eye, X, Save } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 export default function InventoriesPage() {
+  const isAdmin = useIsAdmin();
   const router = useRouter();
   const [inventories, setInventories] = useState<any[]>([]);
   const [filteredInventories, setFilteredInventories] = useState<any[]>([]);
@@ -491,13 +493,15 @@ export default function InventoriesPage() {
                             >
                                 <Lock size={18} />
                             </button>
-                            <button 
-                                onClick={() => handleDelete(inv.inv_id)}
-                                className="text-red-600 hover:text-red-800 p-1 rounded hover:bg-red-100"
-                                title="Elimina"
-                            >
-                                <Trash2 size={18} />
-                            </button>
+                            {isAdmin && (
+                              <button 
+                                  onClick={() => handleDelete(inv.inv_id)}
+                                  className="text-red-600 hover:text-red-800 p-1 rounded hover:bg-red-100"
+                                  title="Elimina"
+                              >
+                                  <Trash2 size={18} />
+                              </button>
+                            )}
                         </div>
                     </td>
                   </tr>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { requireAdmin } from '@/lib/adminGuard';
 
 // ── GET – righe di un work order (join Products per descrizione) ───────────────
 export async function GET(req: NextRequest) {
@@ -93,6 +94,8 @@ export async function PUT(req: NextRequest) {
 
 // ── DELETE ───────────────────────────────────────────────────────────────────
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

@@ -9,6 +9,7 @@ import {
   Loader2, AlertTriangle, CheckCircle2, Clock, ZapOff,
   ListOrdered,
 } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface WorkOrder {
@@ -87,6 +88,7 @@ function formatSize(bytes: number) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function WorkOrdersPage() {
+  const isAdmin = useIsAdmin();
   const router = useRouter();
   const [orders, setOrders]         = useState<WorkOrder[]>([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 50, total: 0, totalPages: 0 });
@@ -399,10 +401,12 @@ export default function WorkOrdersPage() {
                         className="text-blue-500 hover:text-blue-700 p-0.5 rounded hover:bg-blue-50" title="Modifica">
                         <Pencil size={14} />
                       </button>
-                      <button onClick={() => setDeleteId(wo.wo_id)}
-                        className="text-red-500 hover:text-red-700 p-0.5 rounded hover:bg-red-50" title="Elimina">
-                        <Trash2 size={14} />
-                      </button>
+                      {isAdmin && (
+                        <button onClick={() => setDeleteId(wo.wo_id)}
+                          className="text-red-500 hover:text-red-700 p-0.5 rounded hover:bg-red-50" title="Elimina">
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -718,10 +722,12 @@ export default function WorkOrdersPage() {
                                 className="text-blue-500 hover:text-blue-700 p-1 rounded hover:bg-blue-50" title="Apri/Scarica">
                                 <FileText size={14} />
                               </a>
-                              <button onClick={() => deleteAttach(att)}
-                                className="text-red-400 hover:text-red-600 p-1 rounded hover:bg-red-50" title="Elimina">
-                                <Trash2 size={14} />
-                              </button>
+                              {isAdmin && (
+                                <button onClick={() => deleteAttach(att)}
+                                  className="text-red-400 hover:text-red-600 p-1 rounded hover:bg-red-50" title="Elimina">
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
                             </div>
                           </div>
                         ))}

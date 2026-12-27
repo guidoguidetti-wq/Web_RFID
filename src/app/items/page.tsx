@@ -3,8 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Activity, Trash2 } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 export default function ItemsPage() {
+  const isAdmin = useIsAdmin();
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
   const [labels, setLabels] = useState<any[]>([]);
@@ -198,13 +200,15 @@ export default function ItemsPage() {
           <div className="text-xs text-gray-600 whitespace-nowrap">
             Totale: {pagination.total} items
           </div>
-          <button
-            onClick={handleDeleteFiltered}
-            className="flex items-center gap-1 px-2 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition text-xs whitespace-nowrap"
-            title="Elimina tutti gli items del filtro corrente"
-          >
-            <Trash2 size={12} /> Delete Filtered
-          </button>
+          {isAdmin && (
+            <button
+              onClick={handleDeleteFiltered}
+              className="flex items-center gap-1 px-2 py-1 bg-red-600 text-white rounded hover:bg-red-700 transition text-xs whitespace-nowrap"
+              title="Elimina tutti gli items del filtro corrente"
+            >
+              <Trash2 size={12} /> Delete Filtered
+            </button>
+          )}
         </div>
       </div>
 

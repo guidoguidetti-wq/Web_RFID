@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { getProductColumns, buildProductWhere, cascadeProducts } from '@/lib/products';
+import { requireAdmin } from '@/lib/adminGuard';
 
 /**
  * Eliminazione (anche massiva) dei prodotti con cascata sulle dipendenze.
@@ -10,6 +11,8 @@ import { getProductColumns, buildProductWhere, cascadeProducts } from '@/lib/pro
  *  - dryRun: boolean                      -> restituisce solo i conteggi (per la conferma)
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const client = await pool.connect();
   let inTx = false;
   try {

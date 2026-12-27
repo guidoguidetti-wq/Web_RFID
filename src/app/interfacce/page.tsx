@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 const STORAGE_KEY = 'interfacce_config';
 const CRON_KEY    = 'interfacce_cron';
@@ -49,6 +50,7 @@ const sectionLabels: Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, strin
 interface LogEntry { time: string; msg: string; ok: boolean; }
 
 export default function InterfaccePage() {
+  const isAdmin = useIsAdmin();
   const [protocol, setProtocol] = useState<'ftp' | 'sftp'>('ftp');
   const [config, setConfig]     = useState<Config>(defaultConfig);
   const [cronActive, setCronActive] = useState(false);
@@ -410,16 +412,18 @@ export default function InterfaccePage() {
                 >
                   <RefreshCw size={13} className={dbLogLoading ? 'animate-spin' : ''} /> Aggiorna
                 </button>
-                <button
-                  onClick={async () => {
-                    if (!confirm('Eliminare tutti i record del log?')) return;
-                    await fetch('/api/log', { method: 'DELETE' });
-                    setDbLog([]);
-                  }}
-                  className="flex items-center gap-1 px-2 py-1 text-xs text-red-500 hover:text-red-700 transition-colors"
-                >
-                  <X size={13} /> Svuota Log
-                </button>
+                {isAdmin && (
+                  <button
+                    onClick={async () => {
+                      if (!confirm('Eliminare tutti i record del log?')) return;
+                      await fetch('/api/log', { method: 'DELETE' });
+                      setDbLog([]);
+                    }}
+                    className="flex items-center gap-1 px-2 py-1 text-xs text-red-500 hover:text-red-700 transition-colors"
+                  >
+                    <X size={13} /> Svuota Log
+                  </button>
+                )}
                 <button onClick={() => setDbLogOpen(false)} className="text-gray-400 hover:text-red-500 transition-colors">
                   <X size={18} />
                 </button>

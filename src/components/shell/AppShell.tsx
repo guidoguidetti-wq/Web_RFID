@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import Logo from '@/components/Logo';
 import ThemeToggle from '@/components/ThemeToggle';
 import { filterNav, isActive, SECTIONS_KEY, SIDEBAR_KEY, type NavItem } from './nav';
+import '@/lib/clientAuth'; // header utente sulle chiamate /api
 
 /** Pagine a schermo intero, senza barra laterale. */
 const BARE_PREFIXES = ['/login', '/qr', '/bett'];

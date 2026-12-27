@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Pencil, Trash2, Plus, X, Save, ArrowLeft, Download } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 interface ChecklistProduct {
   ckp_id: number;
@@ -38,6 +39,7 @@ function calcMissing(item: ChecklistProduct): number | null {
 }
 
 export default function ChecklistProductsPage() {
+  const isAdmin = useIsAdmin();
   const params = useParams();
   const checklistId = params.id as string;
 
@@ -289,9 +291,11 @@ export default function ChecklistProductsPage() {
                           <button onClick={() => setEditingItem({ ...item })} className="text-blue-600 hover:text-blue-800">
                             <Pencil size={15} />
                           </button>
-                          <button onClick={() => handleDelete(item.ckp_id)} className="text-red-600 hover:text-red-800">
-                            <Trash2 size={15} />
-                          </button>
+                          {isAdmin && (
+                            <button onClick={() => handleDelete(item.ckp_id)} className="text-red-600 hover:text-red-800">
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { put, del } from '@vercel/blob';
+import { requireAdmin } from '@/lib/adminGuard';
 
 export async function POST(req: NextRequest) {
   try {
@@ -76,6 +77,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const imageUrl = searchParams.get('url');

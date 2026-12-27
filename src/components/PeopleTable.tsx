@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Pencil, Trash2, X, Save, UserCircle, Upload } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 interface Person {
   people_id: number;
@@ -42,6 +43,7 @@ export default function PeopleTable({
   isAddModalOpen,
   onCloseAddModal
 }: PeopleTableProps) {
+  const isAdmin = useIsAdmin();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [currentPerson, setCurrentPerson] = useState<Partial<Person>>({});
@@ -297,12 +299,14 @@ export default function PeopleTable({
                         >
                           <Pencil size={18} />
                         </button>
-                        <button
-                          onClick={() => handleDelete(person)}
-                          className="text-red-600 hover:text-red-800 transition-colors"
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => handleDelete(person)}
+                            className="text-red-600 hover:text-red-800 transition-colors"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

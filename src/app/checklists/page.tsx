@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Pencil, Trash2, Plus, X, Save, FileText, List } from 'lucide-react';
 import Link from 'next/link';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 interface Checklist {
   chk_id: number;
@@ -19,6 +20,7 @@ interface Place { place_id: number; place_name: string; }
 interface Zone  { zone_id: number;  zone_name: string;  }
 
 export default function ChecklistsPage() {
+  const isAdmin = useIsAdmin();
   const [data,        setData]        = useState<Checklist[]>([]);
   const [places,      setPlaces]      = useState<Place[]>([]);
   const [zones,       setZones]       = useState<Zone[]>([]);
@@ -200,9 +202,11 @@ export default function ChecklistsPage() {
                         >
                           <Pencil size={18} />
                         </button>
-                        <button onClick={() => handleDelete(item.chk_id)} className="text-red-600 hover:text-red-800">
-                          <Trash2 size={18} />
-                        </button>
+                        {isAdmin && (
+                          <button onClick={() => handleDelete(item.chk_id)} className="text-red-600 hover:text-red-800">
+                            <Trash2 size={18} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </>

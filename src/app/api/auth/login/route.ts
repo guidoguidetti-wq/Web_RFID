@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
           id: user.usr_id,
           name: user.usr_name,
           place: user.usr_def_place,
+          role: user.usr_role,
           functions,
         }
       });
