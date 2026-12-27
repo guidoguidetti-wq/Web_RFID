@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Activity, Trash2 } from 'lucide-react';
+import { Activity, Download, Trash2 } from 'lucide-react';
 import { useIsAdmin } from '@/lib/clientAuth';
 
 export default function ItemsPage() {
@@ -201,6 +201,14 @@ export default function ItemsPage() {
           <div className="text-xs text-gray-600 whitespace-nowrap">
             Totale: {pagination.total} items
           </div>
+          <a
+            href={`/api/items/export?${Object.keys(filters).filter(k => filters[k]).map(k => `filter_${encodeURIComponent(k)}=${encodeURIComponent(filters[k])}`).join('&')}`}
+            download
+            className="flex items-center gap-1 px-2 py-1 bg-white border border-gray-300 text-gray-700 rounded hover:bg-gray-100 transition text-xs whitespace-nowrap"
+            title="Esporta in CSV tutti i campi degli items filtrati"
+          >
+            <Download size={12} /> Export CSV
+          </a>
           {isAdmin && (
             <button
               onClick={handleDeleteFiltered}

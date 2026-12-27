@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Box, X, Save, Pencil, Trash2, ArrowLeftRight } from 'lucide-react';
+import { Box, X, Save, Pencil, Trash2, ArrowLeftRight, Download, FileText } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useIsAdmin } from '@/lib/clientAuth';
 
@@ -80,6 +80,8 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
   const pageIds: string[] = products.map(p => String(p.product_id));
   const allPageSelected = pageIds.length > 0 && pageIds.every(id => selected.has(id));
   const activeFilters = Object.keys(filters).filter(k => filters[k]);
+  // Filtri attivi come query string (filter_<col>=valore) per export e report
+  const filterQuery = activeFilters.map(k => `filter_${encodeURIComponent(k)}=${encodeURIComponent(filters[k])}`).join('&');
 
   const toggleOne = (id: string) => {
     setSelected(prev => {
@@ -226,6 +228,22 @@ export default function ProductGrid({ products, labels, pagination, filters, onP
           </button>
         )}
         <div className="flex-1" />
+        <a
+          href={`/api/products/export?${filterQuery}`}
+          download
+          className="flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100"
+          title="Esporta in CSV tutti i campi dei prodotti filtrati"
+        >
+          <Download size={12} /> Export CSV ({pagination.total})
+        </a>
+        <button
+          onClick={() => window.open(`/products/report?${filterQuery}`, '_blank')}
+          disabled={pagination.total === 0}
+          className="flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Report stampabile dei prodotti filtrati con barcode dell'ID prodotto"
+        >
+          <FileText size={12} /> Report
+        </button>
         {isAdmin && (
           <button
             onClick={() => runDelete({ ids: Array.from(selected) })}

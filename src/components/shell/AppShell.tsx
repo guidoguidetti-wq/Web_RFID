@@ -11,7 +11,7 @@ import { filterNav, isActive, SECTIONS_KEY, SIDEBAR_KEY, type NavItem } from './
 import '@/lib/clientAuth'; // header utente sulle chiamate /api
 
 /** Pagine a schermo intero, senza barra laterale. */
-const BARE_PREFIXES = ['/login', '/qr', '/bett'];
+const BARE_PREFIXES = ['/login', '/qr', '/bett', '/products/report'];
 
 interface StoredUser {
   id?: number;
