@@ -3,12 +3,14 @@
 import ManagementTable from '@/components/ManagementTable';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Settings, List } from 'lucide-react';
+import { Settings, List, SlidersHorizontal } from 'lucide-react';
+import { useIsAdmin } from '@/lib/clientAuth';
 
 interface Option { label: string; value: any }
 
 export default function UtentiPage() {
   const router = useRouter();
+  const isAdmin = useIsAdmin();
   const [placeOptions, setPlaceOptions] = useState<Option[]>([]);
   const [zones, setZones] = useState<any[]>([]);
   const [workOptions, setWorkOptions] = useState<Option[]>([]);
@@ -71,7 +73,17 @@ export default function UtentiPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="px-6 pt-6 flex justify-end">
+      <div className="px-6 pt-6 flex justify-end gap-2">
+        {isAdmin && (
+          <button
+            onClick={() => router.push('/utenti/configurazioni')}
+            className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-lg hover:bg-primary/85 transition-colors text-sm"
+            title="Gestione tabella configurations (solo admin)"
+          >
+            <SlidersHorizontal size={16} />
+            Configurazioni
+          </button>
+        )}
         <button
           onClick={() => router.push('/funzioni')}
           className="flex items-center gap-2 bg-slate-700 text-white px-4 py-2 rounded-lg hover:bg-slate-800 transition-colors text-sm"
