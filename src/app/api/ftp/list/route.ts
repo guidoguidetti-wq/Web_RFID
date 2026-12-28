@@ -1,17 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as ftp from 'basic-ftp';
 import { connectFtp } from '@/lib/ftpClient';
+import { getFtpSettings } from '@/lib/ftpSettings';
 
 export async function POST(req: NextRequest) {
-  const { host, port, user, password, security, insecureCert, prefix, path } = await req.json();
+  const { prefix, path } = await req.json();
+  const ftpCfg = await getFtpSettings();
 
-  if (!host || !user) {
+  if (!ftpCfg.host) {
     return NextResponse.json({ error: 'Parametri FTP mancanti' }, { status: 400 });
   }
 
   let client: ftp.Client;
   try {
-    ({ client } = await connectFtp({ host, port, user, password, security, insecureCert }));
+    ({ client } = await connectFtp(ftpCfg));
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Connessione FTP fallita' }, { status: 500 });
   }

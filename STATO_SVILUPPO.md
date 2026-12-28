@@ -6,6 +6,9 @@ Ultimo aggiornamento: 28/12/2026. Leggere insieme a `CLAUDE.md` (regole del prog
 
 | Commit | Area | Cosa è stato fatto |
 |---|---|---|
+| (28/12) | Importers FTP | Parametri FTP spostati dal browser alla nuova tabella `app_settings` (migrazione `2026-12-28_app_settings.sql`): condivisi fra le postazioni, modificabili solo dagli admin, password inviata solo agli admin e letta dall'import lato server. I vecchi valori nel browser vengono spostati nel DB al primo accesso di un admin. |
+| e5660f9 | Importers FTP | FTPS (automatico se il server lo richiede, oppure esplicito/implicito; opzione certificato non verificato). Cartella `imports` cercata senza distinzione maiuscole nella home FTP; file spostati in `imports/elapsed` (ok) o `imports/failed` (errore), create se mancano. |
+| a6b8281 | Importers FTP | Occhio mostra/nascondi sulla password FTP (solo admin). |
 | f0ee6fd | DB | Tutte le query su tabelle minuscole (`items`, `products`, `movements`, `people`, `places`, `zones`, `products_labels`). La cascata di cancellazione prodotti non tocca più `Items_Old` / `work_orders_old`. |
 | 892d06b | Menù | Campo `functions.fun_group` = sezione del menù (modificabile nella pagina Funzioni insieme a `fun_des`). AppShell rilegge funzioni e gruppi da `/api/auth/me`, quindi non serve rifare il login. |
 | 254b764 | Prodotti / Items | Export CSV dei filtrati (`/api/products/export`, `/api/items/export`; `;` + BOM, `src/lib/csv.ts`). Report prodotti `/products/report` con barcode (jsbarcode: EAN13 se valido, altrimenti CODE128; max 2000 righe). |

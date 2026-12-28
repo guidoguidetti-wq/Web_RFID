@@ -3,6 +3,7 @@ import * as ftp from 'basic-ftp';
 import { Writable } from 'stream';
 import { query } from '@/lib/db';
 import { connectFtp, findOrCreateDir } from '@/lib/ftpClient';
+import { getFtpSettings } from '@/lib/ftpSettings';
 
 // ─── FTP helpers ────────────────────────────────────────────────────────────
 
@@ -231,13 +232,15 @@ async function moveFile(client: ftp.Client, from: string, destDir: string, name:
 
 export async function POST(req: NextRequest) {
   try {
-    const { host, port, user, password, security, insecureCert, prefix, logUser } = await req.json();
+    const { prefix, logUser } = await req.json();
 
-    if (!host) {
+    // Parametri del server FTP dal DB (app_settings), non dal browser.
+    const ftpCfg = await getFtpSettings();
+    if (!ftpCfg.host) {
       return NextResponse.json({ error: 'Host FTP non configurato' }, { status: 400 });
     }
 
-    const { client, mode } = await connectFtp({ host, port, user, password, security, insecureCert });
+    const { client, mode } = await connectFtp(ftpCfg);
 
     try {
       // Cartella imports nella cartella iniziale dell'utente FTP (maiuscole/minuscole indifferenti),

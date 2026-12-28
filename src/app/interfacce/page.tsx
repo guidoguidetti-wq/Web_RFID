@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw, Eye, EyeOff } from 'lucide-react';
+import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw, Eye, EyeOff, Save } from 'lucide-react';
 import { useIsAdmin } from '@/lib/clientAuth';
 
 const STORAGE_KEY = 'interfacce_config';
@@ -55,6 +55,11 @@ export default function InterfaccePage() {
   const isAdmin = useIsAdmin();
   const [protocol, setProtocol] = useState<'ftp' | 'sftp'>('ftp');
   const [showPwd, setShowPwd]   = useState(false);
+  // Parametri FTP: salvati nel DB (app_settings), modificabili solo dagli admin
+  const [ftpAdmin, setFtpAdmin]     = useState(false);
+  const [ftpHasPwd, setFtpHasPwd]   = useState(false);
+  const [ftpSaved, setFtpSaved]     = useState<FtpConfig>(defaultConfig.ftp);
+  const [ftpSaving, setFtpSaving]   = useState(false);
   const [config, setConfig]     = useState<Config>(defaultConfig);
   const [cronActive, setCronActive] = useState(false);
   const [lastRun, setLastRun]       = useState<string>('');
@@ -72,14 +77,20 @@ export default function InterfaccePage() {
   // ─── Persist / restore ────────────────────────────────────────────────────
 
   useEffect(() => {
+    let localFtp: Partial<FtpConfig> | null = null;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        // migrate: add cronIntervalSec if missing from old saved config
-        setConfig({ ...defaultConfig, ...parsed, ftp: { ...defaultConfig.ftp, ...parsed.ftp } });
+        localFtp = parsed.ftp ?? null;
+        // migrate: add cronIntervalSec if missing from old saved config; i parametri FTP arrivano dal DB
+        const restored = { ...defaultConfig, ...parsed, ftp: defaultConfig.ftp };
+        configRef.current = restored;
+        setConfig(restored);
       }
     } catch { /* noop */ }
+
+    loadFtpSettings(localFtp);
 
     // restore cron state
     try {
@@ -97,12 +108,85 @@ export default function InterfaccePage() {
   // ─── Config helpers ───────────────────────────────────────────────────────
 
   const saveConfig = useCallback((updated: Config) => {
+    configRef.current = updated;
     setConfig(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    // nel browser restano solo prefissi, tempi e intervallo cron; i parametri FTP stanno nel DB
+    const { ftp: _ftp, ...local } = updated;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
   }, []);
 
-  const setFtp = <K extends keyof FtpConfig>(field: K, value: FtpConfig[K]) =>
-    saveConfig({ ...configRef.current, ftp: { ...configRef.current.ftp, [field]: value } });
+  const applyFtp = (data: any) => {
+    const ftp: FtpConfig = {
+      host: data.host ?? '',
+      port: data.port ?? '21',
+      user: data.user ?? '',
+      password: data.password ?? '',
+      security: data.security ?? 'auto',
+      insecureCert: !!data.insecureCert,
+    };
+    setFtpAdmin(!!data.admin);
+    setFtpHasPwd(!!data.hasPassword);
+    setFtpSaved(ftp);
+    const updated = { ...configRef.current, ftp };
+    configRef.current = updated;
+    setConfig(updated);
+  };
+
+  const putFtp = async (ftp: Partial<FtpConfig>) => {
+    const res = await fetch('/api/settings/ftp', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ftp),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    applyFtp(data);
+  };
+
+  /** Legge i parametri FTP dal DB; se il DB è vuoto e il browser ha ancora i vecchi valori, un admin li sposta nel DB. */
+  const loadFtpSettings = async (localFtp: Partial<FtpConfig> | null) => {
+    try {
+      const res = await fetch('/api/settings/ftp');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      if (!data.host && localFtp?.host && data.admin) {
+        await putFtp({ ...defaultConfig.ftp, ...localFtp });
+        addLog('Parametri FTP spostati dal browser al DB', true);
+      } else {
+        applyFtp(data);
+      }
+      // i vecchi parametri FTP salvati nel browser non servono più (password compresa)
+      if (localFtp && (data.host || data.admin)) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          delete saved.ftp;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        } catch { /* noop */ }
+      }
+    } catch (e: any) {
+      addLog(`Lettura parametri FTP: ${e.message}`, false);
+    }
+  };
+
+  const setFtp = <K extends keyof FtpConfig>(field: K, value: FtpConfig[K]) => {
+    const updated = { ...configRef.current, ftp: { ...configRef.current.ftp, [field]: value } };
+    configRef.current = updated;
+    setConfig(updated);
+  };
+
+  const ftpDirty = (Object.keys(ftpSaved) as (keyof FtpConfig)[]).some(k => config.ftp[k] !== ftpSaved[k]);
+
+  const handleSaveFtp = async () => {
+    setFtpSaving(true);
+    try {
+      await putFtp(configRef.current.ftp);
+      addLog('Parametri FTP salvati', true);
+    } catch (e: any) {
+      addLog(`Salvataggio parametri FTP: ${e.message}`, false);
+    } finally {
+      setFtpSaving(false);
+    }
+  };
 
   const setSection = (key: keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, field: keyof ImporterSection, value: string) =>
     saveConfig({ ...configRef.current, [key]: { ...configRef.current[key], [field]: value } });
@@ -144,12 +228,6 @@ export default function InterfaccePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          host:     cfg.ftp.host,
-          port:     cfg.ftp.port,
-          user:     cfg.ftp.user,
-          password: cfg.ftp.password,
-          security: cfg.ftp.security,
-          insecureCert: cfg.ftp.insecureCert,
           prefix:   prefix ?? null,
           logUser:  storedUser?.name ?? 'system',
         }),
@@ -340,14 +418,15 @@ export default function InterfaccePage() {
               <label className="block text-xs font-medium text-gray-500 mb-1">{label}</label>
               <div className="relative">
                 <input
-                  type={field === 'password' && !(isAdmin && showPwd) ? 'password' : 'text'}
-                  className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400 ${field === 'password' && isAdmin ? 'pr-9' : ''}`}
+                  type={field === 'password' && !(ftpAdmin && showPwd) ? 'password' : 'text'}
+                  disabled={!ftpAdmin}
+                  className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400 disabled:bg-gray-50 disabled:text-gray-500 ${field === 'password' && ftpAdmin ? 'pr-9' : ''}`}
                   value={config.ftp[field]}
                   onChange={e => setFtp(field, e.target.value)}
-                  placeholder={field === 'port' ? '21' : label}
+                  placeholder={field === 'port' ? '21' : field === 'password' && !ftpAdmin && ftpHasPwd ? '•••••••• (impostata)' : label}
                   autoComplete={field === 'password' ? 'new-password' : 'off'}
                 />
-                {field === 'password' && isAdmin && (
+                {field === 'password' && ftpAdmin && (
                   <button
                     type="button"
                     onClick={() => setShowPwd(v => !v)}
@@ -368,6 +447,7 @@ export default function InterfaccePage() {
             <select
               className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:border-blue-400"
               value={config.ftp.security}
+              disabled={!ftpAdmin}
               onChange={e => setFtp('security', e.target.value as FtpConfig['security'])}
             >
               <option value="auto">Automatica (FTPS se richiesto)</option>
@@ -380,10 +460,23 @@ export default function InterfaccePage() {
             <input
               type="checkbox"
               checked={config.ftp.insecureCert}
+              disabled={!ftpAdmin}
               onChange={e => setFtp('insecureCert', e.target.checked)}
             />
             Accetta certificato non verificato
           </label>
+          {ftpAdmin ? (
+            <button
+              type="button"
+              onClick={handleSaveFtp}
+              disabled={!ftpDirty || ftpSaving}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Save size={14} /> {ftpSaving ? 'Salvataggio…' : 'Salva parametri FTP'}
+            </button>
+          ) : (
+            <span className="text-xs text-gray-400 pb-2">Parametri FTP modificabili solo dagli admin.</span>
+          )}
           <span className="text-xs text-gray-400 pb-2">
             File letti da <code>imports</code>; dopo l&apos;import spostati in <code>imports/elapsed</code> (ok) o <code>imports/failed</code> (errore).
           </span>
