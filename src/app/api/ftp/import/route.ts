@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as ftp from 'basic-ftp';
 import { Writable } from 'stream';
 import { query } from '@/lib/db';
+import { connectFtp, findOrCreateDir } from '@/lib/ftpClient';
 
 // ─── FTP helpers ────────────────────────────────────────────────────────────
 
@@ -209,33 +210,44 @@ async function importCHK(
 
 // ─── Route handler ───────────────────────────────────────────────────────────
 
+function stamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/** Sposta il file; se esiste già un file con lo stesso nome nella destinazione aggiunge data e ora. */
+async function moveFile(client: ftp.Client, from: string, destDir: string, name: string): Promise<string> {
+  try {
+    await client.rename(from, `${destDir}/${name}`);
+    return name;
+  } catch {
+    const dot = name.lastIndexOf('.');
+    const alt = dot > 0 ? `${name.slice(0, dot)}_${stamp()}${name.slice(dot)}` : `${name}_${stamp()}`;
+    await client.rename(from, `${destDir}/${alt}`);
+    return alt;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const { host, port, user, password, prefix, logUser } = await req.json();
+    const { host, port, user, password, security, insecureCert, prefix, logUser } = await req.json();
 
     if (!host) {
       return NextResponse.json({ error: 'Host FTP non configurato' }, { status: 400 });
     }
 
-    const client = new ftp.Client();
-    client.ftp.verbose = false;
+    const { client, mode } = await connectFtp({ host, port, user, password, security, insecureCert });
 
     try {
-      await client.access({
-        host,
-        port: Number(port) || 21,
-        user,
-        password,
-        secure: false,
-      });
+      // Cartella imports nella cartella iniziale dell'utente FTP (maiuscole/minuscole indifferenti),
+      // con elapsed (importati) e failed (in errore), create se mancano.
+      const home = await client.pwd();
+      const importsDir = (await findOrCreateDir(client, home, 'imports'))!;
+      const elapsedDir = (await findOrCreateDir(client, importsDir, 'elapsed'))!;
+      const failedDir  = (await findOrCreateDir(client, importsDir, 'failed'))!;
 
-      // Ensure destination folders exist
-      for (const folder of ['/Imports/Elapsed', '/Imports/Failed']) {
-        try { await client.ensureDir(folder); } catch { /* already exists */ }
-      }
-      await client.cd('/'); // reset working dir after ensureDir
-
-      const list = await client.list('/Imports');
+      const list = await client.list(importsDir);
       const files = list.filter(f => f.type === ftp.FileType.File);
 
       const results: { file: string; rows: number; status: string; moved: string; errors?: string[] }[] = [];
@@ -253,11 +265,12 @@ export async function POST(req: NextRequest) {
 
         let imported = 0;
         let status = 'ok';
-        let destFolder = '/Imports/Elapsed';
+        let destDir = elapsedDir;
         let chkErrors: string[] = [];
+        const src = `${importsDir}/${file.name}`;
 
         try {
-          const content = await ftpDownload(client, `/Imports/${file.name}`);
+          const content = await ftpDownload(client, src);
 
           if (filePrefix3 === 'PRO') {
             imported = await importPRO(content);
@@ -273,14 +286,14 @@ export async function POST(req: NextRequest) {
           }
         } catch (fileErr: any) {
           status = `errore: ${fileErr.message}`;
-          destFolder = '/Imports/Failed';
+          destDir = failedDir;
         }
 
-        // Move file to Elapsed or Failed
+        // Move file to elapsed or failed
         let moved = '';
         try {
-          await client.rename(`/Imports/${file.name}`, `${destFolder}/${file.name}`);
-          moved = destFolder.split('/').pop()!;
+          const finalName = await moveFile(client, src, destDir, file.name);
+          moved = destDir.split('/').pop()! + (finalName !== file.name ? `/${finalName}` : '');
         } catch (mvErr: any) {
           moved = `spostamento fallito: ${mvErr.message}`;
         }
@@ -289,10 +302,10 @@ export async function POST(req: NextRequest) {
       }
 
       if (results.length === 0) {
-        return NextResponse.json({ results: [], message: 'Nessun file trovato in /Imports' });
+        return NextResponse.json({ results: [], mode, message: `Nessun file da importare in ${importsDir} (${mode})` });
       }
 
-      return NextResponse.json({ results });
+      return NextResponse.json({ results, mode });
     } finally {
       client.close();
     }

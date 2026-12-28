@@ -12,6 +12,8 @@ interface FtpConfig {
   port: string;
   user: string;
   password: string;
+  security: 'auto' | 'none' | 'explicit' | 'implicit';
+  insecureCert: boolean;
 }
 
 interface ImporterSection {
@@ -28,7 +30,7 @@ interface Config {
 }
 
 const defaultConfig: Config = {
-  ftp: { host: '', port: '21', user: '', password: '' },
+  ftp: { host: '', port: '21', user: '', password: '', security: 'auto', insecureCert: false },
   cronIntervalSec: '60',
   products:   { filePrefix: 'PRO_', timingMs: '0' },
   items:      { filePrefix: 'EPC_', timingMs: '0' },
@@ -99,7 +101,7 @@ export default function InterfaccePage() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
   }, []);
 
-  const setFtp = (field: keyof FtpConfig, value: string) =>
+  const setFtp = <K extends keyof FtpConfig>(field: K, value: FtpConfig[K]) =>
     saveConfig({ ...configRef.current, ftp: { ...configRef.current.ftp, [field]: value } });
 
   const setSection = (key: keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, field: keyof ImporterSection, value: string) =>
@@ -146,6 +148,8 @@ export default function InterfaccePage() {
           port:     cfg.ftp.port,
           user:     cfg.ftp.user,
           password: cfg.ftp.password,
+          security: cfg.ftp.security,
+          insecureCert: cfg.ftp.insecureCert,
           prefix:   prefix ?? null,
           logUser:  storedUser?.name ?? 'system',
         }),
@@ -323,7 +327,7 @@ export default function InterfaccePage() {
         </div>
 
         {/* FTP Config */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
           {(
             [
               { field: 'host'     as const, label: 'Host' },
@@ -357,6 +361,32 @@ export default function InterfaccePage() {
               </div>
             </div>
           ))}
+        </div>
+        <div className="flex flex-wrap items-end gap-4 mb-6">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Sicurezza</label>
+            <select
+              className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:border-blue-400"
+              value={config.ftp.security}
+              onChange={e => setFtp('security', e.target.value as FtpConfig['security'])}
+            >
+              <option value="auto">Automatica (FTPS se richiesto)</option>
+              <option value="explicit">FTPS esplicito (TLS)</option>
+              <option value="implicit">FTPS implicito (porta 990)</option>
+              <option value="none">FTP senza cifratura</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-gray-600 pb-2">
+            <input
+              type="checkbox"
+              checked={config.ftp.insecureCert}
+              onChange={e => setFtp('insecureCert', e.target.checked)}
+            />
+            Accetta certificato non verificato
+          </label>
+          <span className="text-xs text-gray-400 pb-2">
+            File letti da <code>imports</code>; dopo l&apos;import spostati in <code>imports/elapsed</code> (ok) o <code>imports/failed</code> (errore).
+          </span>
         </div>
 
         {/* Section rows */}
