@@ -24,7 +24,10 @@ export async function GET(req: NextRequest) {
     await ensureMenuFunctions();
     await syncUserFunctions(usrId);
     const result = await query(
-      'SELECT * FROM users_functions WHERE usr_f_usr_id = $1 ORDER BY usr_f_fun_id ASC',
+      `SELECT uf.*, f.fun_platform, f.fun_group, f.fun_des
+       FROM users_functions uf JOIN functions f ON f.fun_id = uf.usr_f_fun_id
+       WHERE uf.usr_f_usr_id = $1
+       ORDER BY f.fun_platform, uf.usr_f_fun_id`,
       [usrId]
     );
     return NextResponse.json(result.rows);
