@@ -6,7 +6,7 @@ Ultimo aggiornamento: 28/12/2026. Leggere insieme a `CLAUDE.md` (regole del prog
 
 | Commit | Area | Cosa è stato fatto |
 |---|---|---|
-| (28/12) | Utenti / Funzioni | Funzioni distinte fra Desktop e Mobile: campo `functions.fun_platform` (migrazione `2026-12-28_functions_platform.sql`), 7 funzioni Android (Locate Tag, Tag Info, Inventario, Letture, Encoding Scan, Encoding Write, Settings) abilitate per tutti gli utenti come oggi; schede Desktop / Mobile in Gestione Funzioni dell'utente con Abilita/Disabilita tutte; colonna Piattaforma nella pagina Funzioni; il menù Desktop usa solo le funzioni desktop. **L'app Android non filtra ancora i pulsanti**: vedi DB_UNIFORMAZIONE.md. |
+| (28/12) | Utenti / Funzioni | Funzioni distinte fra Desktop e Mobile: campo `functions.fun_platform` (migrazione `2026-12-28_functions_platform.sql`), 7 funzioni Android (Locate Tag, Tag Info, Inventario, Letture, Encoding Scan, Encoding Write, Settings) abilitate per tutti gli utenti come oggi; schede Desktop / Mobile in Gestione Funzioni dell'utente con Abilita/Disabilita tutte; colonna Piattaforma nella pagina Funzioni; il menù Desktop usa solo le funzioni desktop. L'app Android filtra i pulsanti dal commit 5d130b0 di Android_RFID (elenco letto al login). |
 | (28/12) | Importers FTP | Parametri FTP spostati dal browser alla nuova tabella `app_settings` (migrazione `2026-12-28_app_settings.sql`): condivisi fra le postazioni, modificabili solo dagli admin, password inviata solo agli admin e letta dall'import lato server. I vecchi valori nel browser vengono spostati nel DB al primo accesso di un admin. |
 | e5660f9 | Importers FTP | FTPS (automatico se il server lo richiede, oppure esplicito/implicito; opzione certificato non verificato). Cartella `imports` cercata senza distinzione maiuscole nella home FTP; file spostati in `imports/elapsed` (ok) o `imports/failed` (errore), create se mancano. |
 | a6b8281 | Importers FTP | Occhio mostra/nascondi sulla password FTP (solo admin). |
@@ -40,7 +40,7 @@ Ultimo aggiornamento: 28/12/2026. Leggere insieme a `CLAUDE.md` (regole del prog
 
 ## Prossimi passi
 
-0. Android_RFID: nascondere i pulsanti della Dashboard non abilitati per l'utente (funzioni `mobile`, istruzioni in `DB_UNIFORMAZIONE.md`).
+0. ~~Android_RFID: nascondere i pulsanti della Dashboard non abilitati per l'utente (funzioni `mobile`, istruzioni in `DB_UNIFORMAZIONE.md`).~~ Fatto il 28/12/2026 (Android_RFID 5d130b0).
 
 1. Aggiornare Android_RFID, RFID_TOOLS e NFC_Encoder seguendo `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md`, segnando ciascuna come aggiornata nella tabella di stato.
 2. Ricompilare e reinstallare RFID_MANAGER (e poi le altre app desktop) sulle workstation.

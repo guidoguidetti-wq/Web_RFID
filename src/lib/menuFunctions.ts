@@ -30,6 +30,7 @@ export const MOBILE_FUNCTIONS: { label: string; des: string }[] = [
   { label: 'Letture', des: 'Android · LettureActivity' },
   { label: 'Encoding Scan', des: 'Android · EncodingScanActivity (associazione)' },
   { label: 'Encoding Write', des: 'Android · EncodingScanActivity (scrittura SGTIN-96)' },
+  { label: 'Encoding BarCode/BarCode', des: 'Android · EncodingBarcodeActivity (barcode prodotto + datamatrix)' },
   { label: 'Settings', des: 'Android · SettingsActivity' },
 ];
 export const MOBILE_GROUP = 'Android';
