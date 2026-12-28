@@ -1,0 +1,49 @@
+# Stato sviluppo – punto di ripresa
+
+Ultimo aggiornamento: 28/12/2026. Leggere insieme a `CLAUDE.md` (regole del progetto) e a `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md` (DB condiviso con le altre applicazioni).
+
+## Modifiche recenti (Desktop_RFID, branch main)
+
+| Commit | Area | Cosa è stato fatto |
+|---|---|---|
+| f0ee6fd | DB | Tutte le query su tabelle minuscole (`items`, `products`, `movements`, `people`, `places`, `zones`, `products_labels`). La cascata di cancellazione prodotti non tocca più `Items_Old` / `work_orders_old`. |
+| 892d06b | Menù | Campo `functions.fun_group` = sezione del menù (modificabile nella pagina Funzioni insieme a `fun_des`). AppShell rilegge funzioni e gruppi da `/api/auth/me`, quindi non serve rifare il login. |
+| 254b764 | Prodotti / Items | Export CSV dei filtrati (`/api/products/export`, `/api/items/export`; `;` + BOM, `src/lib/csv.ts`). Report prodotti `/products/report` con barcode (jsbarcode: EAN13 se valido, altrimenti CODE128; max 2000 righe). |
+| cfeb87d | Items | Griglia con carattere più piccolo; ultimo luogo/zona solo codice, descrizione nel tooltip. |
+| c0ea100 | Utenti | Password visibili solo agli admin (API filtrata per ruolo, occhio per riga e mostra tutte). Password vuota in modifica = invariata. |
+| d92fc47, 5d08aaf | Menù | Funzioni di menù sincronizzate con `functions` / `users_functions` (`src/lib/menuFunctions.ts`). Con funzioni gestite e nessuna abilitata si vede solo la Dashboard. |
+| bfe0203 | Jobs / Encoding | Pagina Jobs Managers `/jobs` (filtro data/tutti, eliminazione selezionati solo admin). Encoding con layout compatto. `j_datestart` in ora locale del server. |
+| 268f626, 2a6e9c1, 902b383 | Encoding | Encoding Type da `configurations.Encoding_Type` (0 Associazione, 1 SGTIN-96 WRITE). In WRITE: CONFIRM senza letture, START/STOP disattivati, job `WRITE` con `j_param` = codice prodotto, esito da `j_response`/`j_responsetext`, EPC scritto registrato in `items` e mostrato in griglia. Nessun popup di conferma. |
+
+## Uniformazione DB (27/12/2026)
+
+- **Backup** pre-migrazione: `C:\_RFID\DATA_BASE\backups\rfid_db_20261227_170722.dump` (+ `.sql`). Contiene password: non metterlo in git.
+- **Script eseguito:** `C:\_RFID\DATA_BASE\migrations\2026-12-27_uniformazione_db.sql`.
+- Tabelle rinominate in minuscolo; i duplicati piccoli `items`/`products` (dati di test) sono stati eliminati.
+- Dismesse con prefisso `notused_`: `notused_items_old`, `notused_work_orders_old`, `notused_readers`, `notused_v_configurations`.
+- Viste di compatibilità con i vecchi nomi tra virgolette (`"Items"`, `"Products"`, …), da eliminare quando tutte le app sono aggiornate. Il comando è nel documento condiviso.
+- Aggiunte chiavi primarie e indici (dettaglio nel documento condiviso).
+
+### Stato delle applicazioni
+
+| Applicazione | Stato |
+|---|---|
+| Desktop_RFID | aggiornata (f0ee6fd) |
+| RFID_MANAGER | codice aggiornato (commit 9668de0 su `master`, compilazione OK). **Da ricompilare in Release e reinstallare sulle workstation.** |
+| Android_RFID | **da aggiornare** (12 file in `backend/src`, elenco nel documento condiviso) |
+| RFID_TOOLS | **da aggiornare** (MovementsForm, RFIDEncodingForm, EncodingForm, PrinterForm) |
+| NFC_Encoder | **da aggiornare** (`DatabaseHelper.vb`, compreso `ALTER TABLE ""Items""`, che sulle viste fallisce) |
+
+## Prossimi passi
+
+1. Aggiornare Android_RFID, RFID_TOOLS e NFC_Encoder seguendo `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md`, segnando ciascuna come aggiornata nella tabella di stato.
+2. Ricompilare e reinstallare RFID_MANAGER (e poi le altre app desktop) sulle workstation.
+3. Quando tutte le app sono aggiornate e reinstallate, eliminare le viste di compatibilità (`DROP VIEW IF EXISTS "Items", "Products", "Movements", "People", "Places", "Zones", "Products_labels";`), dopo un nuovo backup.
+4. Valutare in seguito l'archiviazione o l'eliminazione definitiva delle tabelle `notused_*` e l'aggiunta di una PK a `inventory_items_temp`.
+
+## Promemoria operativi
+
+- A fine attività: commit e push su `main`.
+- Ogni nuova voce di menù deve avere `fn` in `nav.ts` (sincronizzazione automatica in `functions` / `users_functions`).
+- Cancellazioni solo admin (`requireAdmin`, header `x-rfid-user`).
+- Nomi tabelle sempre minuscoli e senza virgolette. Modifiche di struttura solo tramite script in `C:\_RFID\DATA_BASE\migrations\`, preceduti da un backup (`pg_dump` in `C:\Program Files\PostgreSQL\18\bin\`).
