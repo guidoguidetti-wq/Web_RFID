@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw } from 'lucide-react';
+import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import { useIsAdmin } from '@/lib/clientAuth';
 
 const STORAGE_KEY = 'interfacce_config';
@@ -52,6 +52,7 @@ interface LogEntry { time: string; msg: string; ok: boolean; }
 export default function InterfaccePage() {
   const isAdmin = useIsAdmin();
   const [protocol, setProtocol] = useState<'ftp' | 'sftp'>('ftp');
+  const [showPwd, setShowPwd]   = useState(false);
   const [config, setConfig]     = useState<Config>(defaultConfig);
   const [cronActive, setCronActive] = useState(false);
   const [lastRun, setLastRun]       = useState<string>('');
@@ -333,13 +334,27 @@ export default function InterfaccePage() {
           ).map(({ field, label }) => (
             <div key={field}>
               <label className="block text-xs font-medium text-gray-500 mb-1">{label}</label>
-              <input
-                type={field === 'password' ? 'password' : 'text'}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400"
-                value={config.ftp[field]}
-                onChange={e => setFtp(field, e.target.value)}
-                placeholder={field === 'port' ? '21' : label}
-              />
+              <div className="relative">
+                <input
+                  type={field === 'password' && !(isAdmin && showPwd) ? 'password' : 'text'}
+                  className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400 ${field === 'password' && isAdmin ? 'pr-9' : ''}`}
+                  value={config.ftp[field]}
+                  onChange={e => setFtp(field, e.target.value)}
+                  placeholder={field === 'port' ? '21' : label}
+                  autoComplete={field === 'password' ? 'new-password' : 'off'}
+                />
+                {field === 'password' && isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd(v => !v)}
+                    className="absolute inset-y-0 right-0 px-2.5 flex items-center text-gray-400 hover:text-gray-600"
+                    title={showPwd ? 'Nascondi password' : 'Mostra password'}
+                    aria-label={showPwd ? 'Nascondi password' : 'Mostra password'}
+                  >
+                    {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
