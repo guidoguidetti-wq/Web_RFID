@@ -9,6 +9,8 @@ Sistema di gestione RFID basato su Next.js (App Router), TypeScript, Tailwind CS
 - **Backend:** Next.js Route Handlers, `pg` (PostgreSQL client).
 - **Database:** PostgreSQL (esterno).
 
+**Punto di ripresa:** leggere `STATO_SVILUPPO.md` (modifiche recenti, stato delle altre app, prossimi passi) e aggiornarlo a fine sessione.
+
 ## Struttura del Database
 **Nomi tabelle solo minuscoli e senza virgolette** (DB uniformato il 27/12/2026, vedi `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md`, condiviso con Android_RFID, RFID_MANAGER, RFID_TOOLS, NFC_Encoder). Le viste `"Items"`, `"Products"`, `"Movements"`, `"People"`, `"Places"`, `"Zones"`, `"Products_labels"` esistono solo per compatibilità temporanea con le altre applicazioni: non usarle nel codice. Modifiche di struttura: script in `C:\_RFID\DATA_BASE\migrations\`.
 Tabelle principali:
@@ -19,6 +21,7 @@ Tabelle principali:
 - `movements`: Tracciamento spostamenti.
 - `people`: Tabella per le persone (personale/utenti).
 - `inventories`: Sessioni di inventario.
+- `app_settings`: impostazioni globali chiave/valore, non legate a un utente (`configurations` è invece per utente). Gruppo `ftp`: parametri del server FTP degli Importers (`src/lib/ftpSettings.ts`, API `/api/settings/ftp`: lettura per tutti con password solo agli admin, modifica solo admin). L'import FTP legge i parametri dal DB lato server.
 - Tabelle `notused_*`: dismesse (archivio), non usarle.
 
 ## Funzionalità implementate
