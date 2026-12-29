@@ -206,6 +206,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
         <h1 className="text-xl font-bold text-gray-800">
           {wo.wo_number} — <span className="font-normal text-gray-600">{wo.wo_title}</span>
         </h1>
+        <div className="bg-white rounded-md px-1" title="Numero work order in Code 128">
+          <Barcode value={wo.wo_number} format="CODE128" height={30} width={1.3} fontSize={10} />
+        </div>
       </div>
 
       {/* ── WO Summary card ── */}

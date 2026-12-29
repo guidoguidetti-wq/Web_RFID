@@ -80,7 +80,8 @@ export default function WorkOrderReportPage() {
       <style>{`@media print { @page { size: A4 landscape; margin: 10mm; } thead { display: table-header-group; } tr { break-inside: avoid; } }`}</style>
 
       <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
           <h1 className="text-xl font-bold">
             Work Order {wo?.wo_number ?? ''}
             {wo?.wo_title && <span className="font-normal text-gray-600"> — {wo.wo_title}</span>}
@@ -88,6 +89,8 @@ export default function WorkOrderReportPage() {
           <p className="mt-1 text-xs text-gray-600">
             {new Date().toLocaleString('it-IT')} · {raws.length} righe · Tot. qtà {totalQta} · Stampate {totalPrinted} · Rimanenti {totalQta - totalPrinted}
           </p>
+          </div>
+          {wo && <Barcode value={wo.wo_number} format="CODE128" height={36} />}
         </div>
         <div className="flex gap-2 print:hidden">
           <button
