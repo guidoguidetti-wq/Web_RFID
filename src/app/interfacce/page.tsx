@@ -50,7 +50,11 @@ const sectionLabels: Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, strin
   products:   'Products',
   items:      'Items',
   checklists: 'Checklists',
-  workOrders: 'Work Orders (testata + dettagli, file piatto)',
+  workOrders: 'Work Orders',
+};
+
+const sectionHints: Partial<Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, string>> = {
+  workOrders: 'testata + dettagli',
 };
 
 // tipo di file per l'import da file locale
@@ -362,7 +366,7 @@ export default function InterfaccePage() {
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex justify-between items-center mb-3">
         <h1 className="text-2xl font-bold text-gray-800">Interfacce</h1>
         <button
           onClick={openDbLog}
@@ -373,11 +377,11 @@ export default function InterfaccePage() {
       </div>
 
       {/* Importers card */}
-      <div className="bg-white rounded-xl shadow border border-gray-200 p-5 mb-6">
-        <h2 className="text-lg font-semibold text-gray-700 mb-4">Importers</h2>
+      <div className="bg-white rounded-xl shadow border border-gray-200 p-4 mb-4">
+        <h2 className="text-lg font-semibold text-gray-700 mb-2">Importers</h2>
 
         {/* ── Header bar: protocol + cron controls ── */}
-        <div className="flex flex-wrap items-center gap-3 mb-5 pb-4 border-b border-gray-100">
+        <div className="flex flex-wrap items-center gap-3 mb-3 pb-3 border-b border-gray-100">
 
           {/* Protocol buttons */}
           <button
@@ -446,7 +450,7 @@ export default function InterfaccePage() {
         </div>
 
         {/* FTP Config */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
           {(
             [
               { field: 'host'     as const, label: 'Host' },
@@ -461,7 +465,7 @@ export default function InterfaccePage() {
                 <input
                   type={field === 'password' && !(ftpAdmin && showPwd) ? 'password' : 'text'}
                   disabled={!ftpAdmin}
-                  className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400 disabled:bg-gray-50 disabled:text-gray-500 ${field === 'password' && ftpAdmin ? 'pr-9' : ''}`}
+                  className={`w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400 disabled:bg-gray-50 disabled:text-gray-500 ${field === 'password' && ftpAdmin ? 'pr-9' : ''}`}
                   value={config.ftp[field]}
                   onChange={e => setFtp(field, e.target.value)}
                   placeholder={field === 'port' ? '21' : field === 'password' && !ftpAdmin && ftpHasPwd ? '•••••••• (impostata)' : label}
@@ -482,11 +486,11 @@ export default function InterfaccePage() {
             </div>
           ))}
         </div>
-        <div className="flex flex-wrap items-end gap-4 mb-6">
+        <div className="flex flex-wrap items-end gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Sicurezza</label>
             <select
-              className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:border-blue-400"
+              className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:border-blue-400"
               value={config.ftp.security}
               disabled={!ftpAdmin}
               onChange={e => setFtp('security', e.target.value as FtpConfig['security'])}
@@ -523,67 +527,97 @@ export default function InterfaccePage() {
           </span>
         </div>
 
-        {/* Section rows */}
-        <div className="space-y-3">
+      </div>
+
+      {/* Comandi importers (sinistra) + Import Log (destra) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[640px_minmax(0,1fr)] gap-4 items-stretch">
+        <div className="bg-white rounded-xl shadow border border-gray-200 p-3 space-y-2">
           {sections.map(sectionKey => (
-            <div key={sectionKey} className="border border-gray-100 rounded-lg p-4 bg-gray-50">
-              <h3 className="text-sm font-semibold text-gray-700 mb-3">{sectionLabels[sectionKey]}</h3>
-              <div className="flex flex-wrap items-end gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-gray-500 mb-1">File Prefix</label>
+            <div key={sectionKey} className="border border-gray-100 rounded-lg px-3 py-2 bg-gray-50">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-24 shrink-0 leading-tight">
+                  <h3 className="text-sm font-semibold text-gray-700">{sectionLabels[sectionKey]}</h3>
+                  {sectionHints[sectionKey] && (
+                    <span className="text-[10px] text-gray-400">{sectionHints[sectionKey]}</span>
+                  )}
+                </div>
+                <label className="flex items-center gap-1 text-[11px] text-gray-500">
+                  Prefisso
                   <input
                     type="text"
-                    className="w-28 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400"
+                    className="w-16 px-2 py-1 border border-gray-300 rounded-md text-xs focus:outline-none focus:border-blue-400"
                     value={config[sectionKey].filePrefix}
                     onChange={e => setSection(sectionKey, 'filePrefix', e.target.value)}
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-500 mb-1">
-                    Timing (sec) <span className="text-gray-400">(ref.)</span>
-                  </label>
+                </label>
+                <label className="flex items-center gap-1 text-[11px] text-gray-500" title="Timing in secondi (riferimento)">
+                  Sec
                   <input
                     type="number"
                     min={0}
-                    className="w-32 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-400"
+                    className="w-14 px-2 py-1 border border-gray-300 rounded-md text-xs focus:outline-none focus:border-blue-400"
                     value={config[sectionKey].timingMs}
                     onChange={e => setSection(sectionKey, 'timingMs', e.target.value)}
                   />
+                </label>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <button
+                    onClick={() => runImport(config[sectionKey].filePrefix)}
+                    disabled={importing}
+                    title="Importa i file con questo prefisso dalla cartella imports del server FTP"
+                    className="flex items-center gap-1 px-2.5 py-1 bg-green-600 text-white rounded-md text-xs hover:bg-green-700 transition-colors disabled:opacity-50"
+                  >
+                    <Upload size={12} />
+                    {importing ? 'Import...' : 'Import FTP'}
+                  </button>
+                  <input
+                    type="file"
+                    accept=".csv,.txt,text/csv,text/plain"
+                    className="hidden"
+                    ref={el => { fileInputs.current[sectionKey] = el; }}
+                    onChange={e => { const f = e.target.files?.[0]; if (f) handleLocalFile(sectionKey, f); }}
+                  />
+                  <button
+                    onClick={() => fileInputs.current[sectionKey]?.click()}
+                    disabled={importing}
+                    title="Importa un file dal computer (stesso formato dei file FTP)"
+                    className="flex items-center gap-1 px-2.5 py-1 bg-teal-600 text-white rounded-md text-xs hover:bg-teal-700 transition-colors disabled:opacity-50"
+                  >
+                    <FileUp size={12} />
+                    Da file
+                  </button>
+                  <button
+                    onClick={() => handleExportTemplate(sectionKey)}
+                    title="Scarica il template CSV"
+                    className="flex items-center gap-1 px-2.5 py-1 bg-indigo-600 text-white rounded-md text-xs hover:bg-indigo-700 transition-colors"
+                  >
+                    <Download size={12} />
+                    Template
+                  </button>
                 </div>
-                <button
-                  onClick={() => runImport(config[sectionKey].filePrefix)}
-                  disabled={importing}
-                  className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors disabled:opacity-50"
-                >
-                  <Upload size={14} />
-                  {importing ? 'Import...' : 'Import FTP'}
-                </button>
-                <input
-                  type="file"
-                  accept=".csv,.txt,text/csv,text/plain"
-                  className="hidden"
-                  ref={el => { fileInputs.current[sectionKey] = el; }}
-                  onChange={e => { const f = e.target.files?.[0]; if (f) handleLocalFile(sectionKey, f); }}
-                />
-                <button
-                  onClick={() => fileInputs.current[sectionKey]?.click()}
-                  disabled={importing}
-                  title="Importa un file dal computer (stesso formato dei file FTP)"
-                  className="flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-lg text-sm hover:bg-teal-700 transition-colors disabled:opacity-50"
-                >
-                  <FileUp size={14} />
-                  Da file
-                </button>
-                <button
-                  onClick={() => handleExportTemplate(sectionKey)}
-                  className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition-colors"
-                >
-                  <Download size={14} />
-                  Export Template CSV
-                </button>
               </div>
             </div>
           ))}
+        </div>
+
+        {/* Import Log */}
+        <div className="bg-white rounded-xl shadow border border-gray-200 p-3 flex flex-col min-h-[220px] lg:max-h-[calc(100vh-24rem)]">
+          <div className="flex justify-between items-center mb-2">
+            <h2 className="text-sm font-semibold text-gray-600">Import Log</h2>
+            {log.length > 0 && (
+              <button onClick={() => setLog([])} className="text-xs text-gray-400 hover:text-red-500">Svuota</button>
+            )}
+          </div>
+          <div className="flex-1 overflow-y-auto space-y-0.5 font-mono text-xs">
+            {log.length === 0 ? (
+              <div className="text-gray-400 font-sans">Nessuna attività in questa sessione.</div>
+            ) : log.map((entry, i) => (
+              <div key={i} className={`flex gap-2 py-0.5 ${entry.ok ? 'text-gray-700' : 'text-red-600'}`}>
+                <span className="text-gray-400 shrink-0">{entry.time}</span>
+                <span className="break-words min-w-0">{entry.msg}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -660,23 +694,6 @@ export default function InterfaccePage() {
         </div>
       )}
 
-      {/* Import Log */}
-      {log.length > 0 && (
-        <div className="bg-white rounded-xl shadow border border-gray-200 p-5">
-          <div className="flex justify-between items-center mb-3">
-            <h2 className="text-sm font-semibold text-gray-600">Import Log</h2>
-            <button onClick={() => setLog([])} className="text-xs text-gray-400 hover:text-red-500">Svuota</button>
-          </div>
-          <div className="max-h-52 overflow-y-auto space-y-0.5 font-mono text-xs">
-            {log.map((entry, i) => (
-              <div key={i} className={`flex gap-2 py-0.5 ${entry.ok ? 'text-gray-700' : 'text-red-600'}`}>
-                <span className="text-gray-400 shrink-0">{entry.time}</span>
-                <span>{entry.msg}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
