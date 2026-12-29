@@ -1,4 +1,5 @@
 import { pool, query } from '@/lib/db';
+import type { PoolClient } from 'pg';
 
 /**
  * Import dei file CSV (separatore ;) usati dagli Importers: PRO_ (prodotti), EPC_ (items),
@@ -213,6 +214,7 @@ export interface WoImportResult {
   count: number;       // righe di dettaglio importate
   orders: number;      // work order creati o aggiornati
   created: number;
+  checklists: number;  // checklist create o aggiornate (una per WO)
   errors: string[];
   warnings: string[];
 }
@@ -223,8 +225,13 @@ export interface WoImportResult {
  * i dettagli si allineano al file: stessa chiave SKU + Attr1-3 → aggiorna la quantità (le stampate restano),
  * nuova chiave → riga nuova, righe del WO assenti dal file → eliminate se non ancora stampate (altrimenti restano,
  * con un avviso). Tutto il file in un'unica transazione: con un errore non viene importato nulla.
+ *
+ * Ogni WO è anche una checklist: `checklist.chk_code` = wo_number (note = titolo; luogo = luogo di default
+ * dell'utente che importa, zona 'IMPORT WO' alla creazione), `checklist_products` = SKU del WO con la somma
+ * delle quantità (su tutti gli Attr). Le righe di prodotto esistenti mantengono i risultati del controllo
+ * (qta_exp/unexp/missing), quelle di SKU non più nel WO vengono eliminate; `checklist_items` non è toccata.
  */
-export async function importWO(content: string): Promise<WoImportResult> {
+export async function importWO(content: string, logUser = ''): Promise<WoImportResult> {
   const errors: string[] = [];
   const warnings: string[] = [];
   const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
@@ -289,7 +296,7 @@ export async function importWO(content: string): Promise<WoImportResult> {
     orders.push({ number, header, details });
   }
 
-  const result: WoImportResult = { count: 0, orders: 0, created: 0, errors, warnings };
+  const result: WoImportResult = { count: 0, orders: 0, created: 0, checklists: 0, errors, warnings };
   if (errors.length) throw new Error(errors.slice(0, 5).join(' | ') + (errors.length > 5 ? ` (+${errors.length - 5} errori)` : ''));
   if (!orders.length) return result;
 
@@ -302,6 +309,9 @@ export async function importWO(content: string): Promise<WoImportResult> {
     );
     const missing = allSkus.filter(s => !known.has(s));
     if (missing.length) warnings.push(`SKU non presenti in Prodotti: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ` (+${missing.length - 10})` : ''}`);
+    const userPlace = logUser
+      ? (await client.query('SELECT usr_def_place FROM users WHERE usr_name = $1', [logUser])).rows[0]?.usr_def_place ?? null
+      : null;
 
     for (const o of orders) {
       const h = o.header;
@@ -361,6 +371,9 @@ export async function importWO(content: string): Promise<WoImportResult> {
           else await client.query('DELETE FROM work_orders_raws WHERE wor_id = $1', [e.wor_id]);
         }
       }
+
+      await syncWoChecklist(client, woId, o.number, h.wo_title, userPlace);
+      result.checklists++;
     }
     await client.query('COMMIT');
     return result;
@@ -369,6 +382,43 @@ export async function importWO(content: string): Promise<WoImportResult> {
     throw e;
   } finally {
     client.release();
+  }
+}
+
+/**
+ * Checklist del work order (chk_code = wo_number): crea o aggiorna la testata e allinea checklist_products
+ * alle righe del WO (somma delle quantità per SKU). Va chiamata dentro la transazione dell'import.
+ */
+async function syncWoChecklist(client: PoolClient, woId: number, woNumber: string, title: string | null, place: string | null) {
+  const chk = await client.query(
+    `INSERT INTO checklist (chk_code, chk_place, chk_zone, chk_notes, chk_creationdate)
+     VALUES ($1::varchar, $2::varchar, 'IMPORT WO', COALESCE($3::text, $1::text), NOW())
+     ON CONFLICT (chk_code) DO UPDATE SET chk_notes = COALESCE($3::text, checklist.chk_notes)
+     RETURNING chk_id`,
+    [woNumber, place, title]
+  );
+  const chkId = chk.rows[0].chk_id;
+  const want = new Map<string, number>(
+    (await client.query(
+      `SELECT wor_sku, SUM(wor_qta)::int AS qta FROM work_orders_raws WHERE wor_wo_id = $1 GROUP BY wor_sku`, [woId]
+    )).rows.map((r: any) => [r.wor_sku, r.qta])
+  );
+  const have = (await client.query(
+    'SELECT ckp_id, ckp_product_id FROM checklist_products WHERE ckp_chl_id = $1 ORDER BY ckp_id', [chkId]
+  )).rows;
+  const done = new Set<string>();
+  for (const r of have as any[]) {
+    if (want.has(r.ckp_product_id) && !done.has(r.ckp_product_id)) {
+      done.add(r.ckp_product_id);
+      await client.query('UPDATE checklist_products SET ckp_qta = $2 WHERE ckp_id = $1', [r.ckp_id, want.get(r.ckp_product_id)]);
+    } else {
+      await client.query('DELETE FROM checklist_products WHERE ckp_id = $1', [r.ckp_id]); // SKU non più nel WO o doppione
+    }
+  }
+  for (const [sku, qta] of Array.from(want.entries())) {
+    if (!done.has(sku)) {
+      await client.query('INSERT INTO checklist_products (ckp_chl_id, ckp_product_id, ckp_qta) VALUES ($1, $2, $3)', [chkId, sku, qta]);
+    }
   }
 }
 
@@ -398,10 +448,10 @@ export async function importFile(kind: ImportKind, content: string, logUser: str
     const r = await importCHK(content, logUser);
     return { rows: r.count, status: r.errors.length ? `ok (${r.errors.length} errori)` : 'ok', errors: r.errors.length ? r.errors : undefined };
   }
-  const r = await importWO(content);
+  const r = await importWO(content, logUser);
   return {
     rows: r.count,
-    status: `ok (${r.orders} WO, ${r.created} nuovi${r.warnings.length ? `, ${r.warnings.length} avvisi` : ''})`,
+    status: `ok (${r.orders} WO, ${r.created} nuovi, ${r.checklists} checklist${r.warnings.length ? `, ${r.warnings.length} avvisi` : ''})`,
     errors: r.warnings.length ? r.warnings : undefined,
   };
 }
