@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { requireAdmin } from '@/lib/adminGuard';
 
+const ATTRS = ['wor_attr1', 'wor_attr2', 'wor_attr3'] as const;
+/** Attributo di testo: stringa vuota → null. */
+const attr = (v: unknown) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+
 // ── GET – righe di un work order (join Products per descrizione) ───────────────
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -30,17 +34,17 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { wor_wo_id, wor_sku, wor_qta, wor_printed } = body;
+    const { wor_wo_id, wor_sku, wor_qta, wor_printed, wor_attr1, wor_attr2, wor_attr3 } = body;
 
     if (!wor_wo_id || !wor_sku) {
       return NextResponse.json({ error: 'wor_wo_id e wor_sku obbligatori' }, { status: 400 });
     }
 
     const res = await query(
-      `INSERT INTO work_orders_raws (wor_wo_id, wor_sku, wor_qta, wor_printed)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO work_orders_raws (wor_wo_id, wor_sku, wor_qta, wor_printed, wor_attr1, wor_attr2, wor_attr3)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
-      [wor_wo_id, wor_sku, wor_qta ?? 1, wor_printed ?? 0]
+      [wor_wo_id, wor_sku, wor_qta ?? 1, wor_printed ?? 0, attr(wor_attr1), attr(wor_attr2), attr(wor_attr3)]
     );
 
     // Arricchisce con descrizione prodotto
@@ -57,7 +61,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// ── PUT – aggiorna riga (qta e/o printed) ────────────────────────────────────
+// ── PUT – aggiorna riga (sku, qta, printed e attributi presenti nel body) ────
 export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
@@ -65,14 +69,20 @@ export async function PUT(req: NextRequest) {
 
     if (!wor_id) return NextResponse.json({ error: 'wor_id mancante' }, { status: 400 });
 
+    // gli attributi vengono aggiornati solo se presenti nel body (vuoto = cancella)
+    const has = ATTRS.map((k) => Object.prototype.hasOwnProperty.call(body, k));
     const res = await query(
       `UPDATE work_orders_raws
        SET wor_sku     = COALESCE($2, wor_sku),
            wor_qta     = COALESCE($3, wor_qta),
-           wor_printed = COALESCE($4, wor_printed)
+           wor_printed = COALESCE($4, wor_printed),
+           wor_attr1   = CASE WHEN $5::boolean THEN $8 ELSE wor_attr1 END,
+           wor_attr2   = CASE WHEN $6::boolean THEN $9 ELSE wor_attr2 END,
+           wor_attr3   = CASE WHEN $7::boolean THEN $10 ELSE wor_attr3 END
        WHERE wor_id = $1
        RETURNING *`,
-      [wor_id, wor_sku ?? null, wor_qta ?? null, wor_printed ?? null]
+      [wor_id, wor_sku ?? null, wor_qta ?? null, wor_printed ?? null,
+       ...has, ...ATTRS.map((k) => attr(body[k]))]
     );
 
     if (res.rowCount === 0) {

@@ -1,0 +1,34 @@
+﻿wo_number;wo_title;wo_description;wo_status;wo_priority;wo_assigned_to;wo_due_date;wo_notes;wo_template;wo_prefix;wor_sku;wor_qta;wor_attr1;wor_attr2;wor_attr3
+#
+# Note per la compilazione (le righe che iniziano con # vengono ignorate)
+#
+# File piatto: una riga per ogni dettaglio, con i dati della testata ripetuti su ogni riga.
+# Le righe con lo stesso wo_number formano un unico work order.
+#
+# Testata
+#   wo_number      numero work order (obbligatorio, univoco)
+#   wo_title       titolo (se vuoto = wo_number)
+#   wo_description descrizione
+#   wo_status      APERTO | IN CORSO | CHIUSO | ANNULLATO (vuoto = APERTO)
+#   wo_priority    BASSA | NORMALE | ALTA | URGENTE (vuoto = NORMALE)
+#   wo_assigned_to assegnato a
+#   wo_due_date    scadenza AAAA-MM-GG oppure GG/MM/AAAA
+#   wo_notes       note
+#   wo_template    file del template di stampa (es. ETICHETTA.ZPL)
+#   wo_prefix      prefisso EPC
+# Dettaglio
+#   wor_sku        codice prodotto (product_id)
+#   wor_qta        quantità ordine (intero, vuoto = 1)
+#   wor_attr1..3   attributi di testo liberi
+#
+# Work order già esistente: i campi di testata vuoti non cancellano i valori presenti.
+# Dettagli: stessa combinazione SKU + Attr1-3 = aggiorna la quantità (le stampate restano);
+# combinazione nuova = riga nuova; righe del WO non presenti nel file = eliminate se non ancora stampate.
+# Con un errore il file non viene importato (va in failed).
+#
+# Esempio:
+# WO-2027-001;Ordine cliente Rossi;;APERTO;ALTA;Mario;15/01/2027;;ETICHETTA.ZPL;3034;8011111111111;10;Rosso;M;Lotto A
+# WO-2027-001;Ordine cliente Rossi;;APERTO;ALTA;Mario;15/01/2027;;ETICHETTA.ZPL;3034;8011111111111;5;Blu;L;Lotto A
+# WO-2027-001;Ordine cliente Rossi;;APERTO;ALTA;Mario;15/01/2027;;ETICHETTA.ZPL;3034;8022222222222;3;;;
+#
+# Nome del file: prefisso WO_ seguito da timestamp.csv

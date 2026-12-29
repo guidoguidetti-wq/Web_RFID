@@ -27,9 +27,20 @@ interface Raw {
   wor_sku: string;
   wor_qta: number;
   wor_printed: number;
+  wor_attr1: string | null;
+  wor_attr2: string | null;
+  wor_attr3: string | null;
   sku_description: string | null;
   sku_info: string | null;
 }
+
+type AttrKey = 'wor_attr1' | 'wor_attr2' | 'wor_attr3';
+const ATTRS: { key: AttrKey; label: string }[] = [
+  { key: 'wor_attr1', label: 'Attr1' },
+  { key: 'wor_attr2', label: 'Attr2' },
+  { key: 'wor_attr3', label: 'Attr3' },
+];
+type EditFields = { wor_sku?: string; wor_qta?: number; wor_printed?: number } & Partial<Record<AttrKey, string>>;
 
 const STATUS_STYLE: Record<string, string> = {
   'APERTO':    'bg-blue-100 text-blue-700',
@@ -60,11 +71,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
   const [addSku, setAddSku]           = useState('');
   const [addQta, setAddQta]           = useState<number>(1);
   const [addPrinted, setAddPrinted]   = useState<number>(0);
+  const [addAttrs, setAddAttrs]       = useState<Record<AttrKey, string>>({ wor_attr1: '', wor_attr2: '', wor_attr3: '' });
   const [addError, setAddError]       = useState('');
   const [addSaving, setAddSaving]     = useState(false);
 
   // Inline-edit state: wor_id → field → value
-  const [editing, setEditing] = useState<Record<number, { wor_sku?: string; wor_qta?: number; wor_printed?: number }>>({});
+  const [editing, setEditing] = useState<Record<number, EditFields>>({});
   const [savingRow, setSavingRow] = useState<number | null>(null);
 
   // Delete confirm
@@ -109,7 +121,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
     const res = await fetch('/api/work-orders/raws', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ wor_wo_id: Number(id), wor_sku: addSku.trim(), wor_qta: addQta, wor_printed: addPrinted }),
+      body: JSON.stringify({ wor_wo_id: Number(id), wor_sku: addSku.trim(), wor_qta: addQta, wor_printed: addPrinted, ...addAttrs }),
     });
     const data = await res.json();
     if (!res.ok) { setAddError(data.error ?? 'Errore'); }
@@ -118,6 +130,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
       setAddSku('');
       setAddQta(1);
       setAddPrinted(0);
+      setAddAttrs({ wor_attr1: '', wor_attr2: '', wor_attr3: '' });
     }
     setAddSaving(false);
   };
@@ -126,7 +139,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
   const startEdit = (raw: Raw) => {
     setEditing(prev => ({
       ...prev,
-      [raw.wor_id]: { wor_sku: raw.wor_sku, wor_qta: raw.wor_qta, wor_printed: raw.wor_printed },
+      [raw.wor_id]: {
+        wor_sku: raw.wor_sku, wor_qta: raw.wor_qta, wor_printed: raw.wor_printed,
+        wor_attr1: raw.wor_attr1 ?? '', wor_attr2: raw.wor_attr2 ?? '', wor_attr3: raw.wor_attr3 ?? '',
+      },
     }));
   };
   const cancelEdit = (id: number) => {
@@ -259,6 +275,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
               <tr className="border-b border-gray-100 bg-gray-50/50">
                 <th className="px-4 py-2 text-xs font-bold text-gray-600 w-[160px]">SKU (Product ID)</th>
                 <th className="px-4 py-2 text-xs font-bold text-gray-600">Descrizione</th>
+                {ATTRS.map(a => (
+                  <th key={a.key} className="px-4 py-2 text-xs font-bold text-gray-600 w-[130px]">{a.label}</th>
+                ))}
                 <th className="px-4 py-2 text-xs font-bold text-gray-600 text-center w-[100px]">Qtà Ordine</th>
                 <th className="px-4 py-2 text-xs font-bold text-gray-600 text-center w-[100px]">Stampate</th>
                 <th className="px-4 py-2 text-xs font-bold text-gray-600 text-center w-[100px]">Rimanenti</th>
@@ -268,13 +287,13 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
             <tbody className="divide-y divide-gray-50">
               {rawsLoading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-gray-400 text-xs">
+                  <td colSpan={9} className="py-8 text-center text-gray-400 text-xs">
                     <Loader2 size={16} className="animate-spin inline mr-2" />Caricamento righe…
                   </td>
                 </tr>
               ) : raws.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-gray-400 text-xs">
+                  <td colSpan={9} className="py-8 text-center text-gray-400 text-xs">
                     Nessuna riga ancora aggiunta.
                   </td>
                 </tr>
@@ -304,6 +323,21 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                       <span className="text-xs text-gray-700">{raw.sku_description ?? '—'}</span>
                       {raw.sku_info && <span className="block text-[10px] text-gray-400">{raw.sku_info}</span>}
                     </td>
+
+                    {/* Attributi */}
+                    {ATTRS.map(a => (
+                      <td key={a.key} className="px-4 py-2">
+                        {isEditing ? (
+                          <input
+                            value={ed[a.key] ?? raw[a.key] ?? ''}
+                            onChange={e => setEditing(p => ({ ...p, [raw.wor_id]: { ...p[raw.wor_id], [a.key]: e.target.value } }))}
+                            className="border border-gray-300 rounded px-2 py-1 text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-400"
+                          />
+                        ) : (
+                          <span className="text-xs text-gray-700">{raw[a.key] || '—'}</span>
+                        )}
+                      </td>
+                    ))}
 
                     {/* Qtà Ordine */}
                     <td className="px-4 py-2 text-center">
@@ -400,6 +434,17 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-mono w-40 focus:outline-none focus:ring-2 focus:ring-violet-400"
               />
             </div>
+            {ATTRS.map(a => (
+              <div key={a.key} className="flex flex-col gap-1">
+                <label className="text-[10px] text-gray-500 font-semibold">{a.label}</label>
+                <input
+                  value={addAttrs[a.key]}
+                  onChange={e => setAddAttrs(p => ({ ...p, [a.key]: e.target.value }))}
+                  onKeyDown={e => { if (e.key === 'Enter') addRow(); }}
+                  className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs w-32 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                />
+              </div>
+            ))}
             <div className="flex flex-col gap-1">
               <label className="text-[10px] text-gray-500 font-semibold">Qtà Ordine</label>
               <input

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw, Eye, EyeOff, Save } from 'lucide-react';
+import { Download, Upload, Wifi, WifiOff, Play, Square, ClipboardList, X, RefreshCw, Eye, EyeOff, Save, FileUp } from 'lucide-react';
 import { useIsAdmin } from '@/lib/clientAuth';
 
 const STORAGE_KEY = 'interfacce_config';
@@ -27,6 +27,7 @@ interface Config {
   products: ImporterSection;
   items: ImporterSection;
   checklists: ImporterSection;
+  workOrders: ImporterSection;
 }
 
 const defaultConfig: Config = {
@@ -35,18 +36,29 @@ const defaultConfig: Config = {
   products:   { filePrefix: 'PRO_', timingMs: '0' },
   items:      { filePrefix: 'EPC_', timingMs: '0' },
   checklists: { filePrefix: 'CHK_', timingMs: '0' },
+  workOrders: { filePrefix: 'WO_',  timingMs: '0' },
 };
 
 const templateMap: Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, string> = {
   products:   '/api/products/template',
   items:      '/Templates/EPC_.csv',
   checklists: '/Templates/CHK_.csv',
+  workOrders: '/Templates/WO_.csv',
 };
 
 const sectionLabels: Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, string> = {
   products:   'Products',
   items:      'Items',
   checklists: 'Checklists',
+  workOrders: 'Work Orders (testata + dettagli, file piatto)',
+};
+
+// tipo di file per l'import da file locale
+const sectionKind: Record<keyof Omit<Config, 'ftp' | 'cronIntervalSec'>, string> = {
+  products:   'PRO',
+  items:      'EPC',
+  checklists: 'CHK',
+  workOrders: 'WO',
 };
 
 interface LogEntry { time: string; msg: string; ok: boolean; }
@@ -315,7 +327,36 @@ export default function InterfaccePage() {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   };
 
-  const sections = (['products', 'items', 'checklists'] as const);
+  const sections = (['products', 'items', 'checklists', 'workOrders'] as const);
+
+  // ─── Import da file locale ────────────────────────────────────────────────
+  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const handleLocalFile = async (section: (typeof sections)[number], file: File) => {
+    setImporting(true);
+    try {
+      const content = await file.text();
+      const storedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
+      const res = await fetch('/api/import/file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: sectionKind[section], fileName: file.name, content, logUser: storedUser?.name ?? 'system' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        addLog(`[${file.name}] errore: ${data.error || res.statusText}`, false);
+      } else {
+        addLog(`[${file.name}] ${data.rows} righe — ${data.status} (file locale)`, true);
+        for (const err of data.errors ?? []) addLog(`  ↳ ${err}`, false);
+      }
+    } catch (e: any) {
+      addLog(`[${file.name}] errore: ${e.message}`, false);
+    } finally {
+      setImporting(false);
+      const input = fileInputs.current[section];
+      if (input) input.value = '';
+    }
+  };
 
   // ─── Render ───────────────────────────────────────────────────────────────
 
@@ -515,7 +556,23 @@ export default function InterfaccePage() {
                   className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors disabled:opacity-50"
                 >
                   <Upload size={14} />
-                  {importing ? 'Import...' : 'Import CSV'}
+                  {importing ? 'Import...' : 'Import FTP'}
+                </button>
+                <input
+                  type="file"
+                  accept=".csv,.txt,text/csv,text/plain"
+                  className="hidden"
+                  ref={el => { fileInputs.current[sectionKey] = el; }}
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleLocalFile(sectionKey, f); }}
+                />
+                <button
+                  onClick={() => fileInputs.current[sectionKey]?.click()}
+                  disabled={importing}
+                  title="Importa un file dal computer (stesso formato dei file FTP)"
+                  className="flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-lg text-sm hover:bg-teal-700 transition-colors disabled:opacity-50"
+                >
+                  <FileUp size={14} />
+                  Da file
                 </button>
                 <button
                   onClick={() => handleExportTemplate(sectionKey)}
