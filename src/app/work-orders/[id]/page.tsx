@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, Plus, Pencil, Trash2, Save, X,
   Loader2, AlertTriangle, CheckCircle2, Package,
-  Printer, Hash, CheckCheck,
+  Printer, Hash, CheckCheck, FileText,
 } from 'lucide-react';
+import Barcode from '@/components/Barcode';
 import { useIsAdmin } from '@/lib/clientAuth';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -252,6 +253,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
             <Package size={16} className="text-violet-500" />
             Righe Prodotto
           </h2>
+          <div className="flex items-center gap-4">
           {raws.length > 0 && (
             <div className="flex items-center gap-4 text-xs text-gray-500">
               <span className="flex items-center gap-1">
@@ -267,6 +269,15 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
               </span>
             </div>
           )}
+            <button
+              onClick={() => window.open(`/work-orders/report?id=${id}`, '_blank')}
+              disabled={rawsLoading}
+              title="Report stampabile del work order con barcode delle righe"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <FileText size={13} /> Report
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -275,6 +286,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
               <tr className="border-b border-gray-100 bg-gray-50/50">
                 <th className="px-4 py-2 text-xs font-bold text-gray-600 w-[160px]">SKU (Product ID)</th>
                 <th className="px-4 py-2 text-xs font-bold text-gray-600">Descrizione</th>
+                <th className="px-4 py-2 text-xs font-bold text-gray-600 w-[190px]">Barcode (Code 128)</th>
                 {ATTRS.map(a => (
                   <th key={a.key} className="px-4 py-2 text-xs font-bold text-gray-600 w-[130px]">{a.label}</th>
                 ))}
@@ -287,13 +299,13 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
             <tbody className="divide-y divide-gray-50">
               {rawsLoading ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-gray-400 text-xs">
+                  <td colSpan={10} className="py-8 text-center text-gray-400 text-xs">
                     <Loader2 size={16} className="animate-spin inline mr-2" />Caricamento righe…
                   </td>
                 </tr>
               ) : raws.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-gray-400 text-xs">
+                  <td colSpan={10} className="py-8 text-center text-gray-400 text-xs">
                     Nessuna riga ancora aggiunta.
                   </td>
                 </tr>
@@ -322,6 +334,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                     <td className="px-4 py-2">
                       <span className="text-xs text-gray-700">{raw.sku_description ?? '—'}</span>
                       {raw.sku_info && <span className="block text-[10px] text-gray-400">{raw.sku_info}</span>}
+                    </td>
+
+                    {/* Barcode SKU */}
+                    <td className="px-4 py-1">
+                      <Barcode value={raw.wor_sku} format="CODE128" height={28} width={1.2} fontSize={10} />
                     </td>
 
                     {/* Attributi */}

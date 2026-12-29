@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import JsBarcode from 'jsbarcode';
+import { useEffect, useMemo, useState } from 'react';
+import Barcode from '@/components/Barcode';
 import { Loader2, Printer, X } from 'lucide-react';
 
 /** Massimo di righe nel report (oltre, si chiede di restringere i filtri). */
@@ -11,38 +11,6 @@ interface Label {
   pr_fld: string;
   pr_lab: string;
   pr_des: string;
-}
-
-/** EAN-13 valido (13 cifre con check digit corretto). */
-function isEan13(v: string) {
-  if (!/^\d{13}$/.test(v)) return false;
-  const d = v.split('').map(Number);
-  const sum = d.slice(0, 12).reduce((s, n, i) => s + n * (i % 2 ? 3 : 1), 0);
-  return (10 - (sum % 10)) % 10 === d[12];
-}
-
-/** Barcode grafico (SVG): EAN-13 se il codice è un EAN valido, altrimenti Code 128. */
-function Barcode({ value }: { value: string }) {
-  const ref = useRef<SVGSVGElement>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    if (!ref.current || !value) return;
-    try {
-      JsBarcode(ref.current, value, {
-        format: isEan13(value) ? 'EAN13' : 'CODE128',
-        height: 34,
-        width: 1.4,
-        fontSize: 11,
-        margin: 2,
-        displayValue: true,
-      });
-      setError(false);
-    } catch {
-      setError(true);
-    }
-  }, [value]);
-  if (!value) return null;
-  return error ? <span className="text-[10px] text-red-600">barcode non generabile</span> : <svg ref={ref} />;
 }
 
 export default function ProductsReportPage() {
