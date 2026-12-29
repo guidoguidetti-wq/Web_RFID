@@ -28,6 +28,7 @@ export const MOBILE_FUNCTIONS: { label: string; des: string }[] = [
   { label: 'Tag Info', des: 'Android · TagInfoActivity' },
   { label: 'Inventario', des: 'Android · InventoryListActivity' },
   { label: 'Letture', des: 'Android · LettureActivity' },
+  { label: 'Shipping', des: 'Android · ShippingActivity (letture con checklist e spostamento)' },
   { label: 'Encoding Scan', des: 'Android · EncodingScanActivity (associazione)' },
   { label: 'Encoding Write', des: 'Android · EncodingScanActivity (scrittura SGTIN-96)' },
   { label: 'Encoding BarCode/BarCode', des: 'Android · EncodingBarcodeActivity (barcode prodotto + datamatrix)' },
