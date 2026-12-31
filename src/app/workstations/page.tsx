@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, X, Save, Cpu, Cable, Wifi } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsAdmin } from '@/lib/clientAuth';
+import { HELP, InfoTip, NORDIC_MODELS, nordicModel, powerHint } from './fieldHelp';
 
 type Row = Record<string, any>;
 
@@ -53,12 +54,31 @@ function endpoint(w: Row) {
 const inputCls =
   'h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 
-function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+/** Campo del form: etichetta, "i" con la spiegazione (HELP[info]) e valore calcolato opzionale (es. dBm ↔ mW). */
+function Field({ label, children, className, info, hint }: { label: string; children: React.ReactNode; className?: string; info?: string; hint?: string | null }) {
+  const help = info ? HELP[info] : undefined;
   return (
-    <label className={cn('grid gap-1', className)}>
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+    <div className={cn('grid content-start gap-1', className)}>
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+        {label}
+        {help && <InfoTip title={help.title}>{help.body}</InfoTip>}
+      </span>
       {children}
-    </label>
+      {hint && <span className="text-[11px] text-primary tabular-nums">{hint}</span>}
+    </div>
+  );
+}
+
+/** Casella con etichetta e "i". */
+function Check({ label, info, input, className }: { label: string; info?: string; input: React.InputHTMLAttributes<HTMLInputElement>; className?: string }) {
+  const help = info ? HELP[info] : undefined;
+  return (
+    <span className={cn('flex items-center gap-2 text-sm', className)}>
+      <label className="flex items-center gap-2">
+        <input {...input} /> {label}
+      </label>
+      {help && <InfoTip title={help.title}>{help.body}</InfoTip>}
+    </span>
   );
 }
 
@@ -278,22 +298,22 @@ export default function WorkstationsPage() {
 
             <div className="grid flex-1 gap-4 overflow-y-auto p-5">
               <Section title="Generale" icon={Cpu}>
-                <Field label="Descrizione" className="col-span-2">
+                <Field info="w_description" label="Descrizione" className="col-span-2">
                   <input {...txt('w_description')} />
                 </Field>
-                <Field label="Reader">
+                <Field info="w_reader" label="Reader">
                   <select className={inputCls} value={editing.w_reader ?? ''} onChange={(e) => changeReader(e.target.value)}>
                     {legacyReader && <option value={legacyReader}>{legacyReader} (non standard)</option>}
                     {READERS.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </Field>
-                <Field label="Connessione">
+                <Field info="w_connection" label="Connessione">
                   <select className={inputCls} value={editing.w_connection ?? ''} onChange={(e) => set('w_connection', e.target.value)}>
                     {legacyConn && <option value={legacyConn}>{legacyConn} (non standard)</option>}
                     {allowedConn.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
                 </Field>
-                <Field label="Place">
+                <Field info="w_location" label="Place">
                   <select
                     className={inputCls}
                     value={editing.w_location ?? ''}
@@ -304,57 +324,53 @@ export default function WorkstationsPage() {
                     {places.map((p) => <option key={p.place_id} value={p.place_id}>{p.place_name || p.place_id}</option>)}
                   </select>
                 </Field>
-                <Field label="Zone">
+                <Field info="w_zone" label="Zone">
                   <select className={inputCls} value={editing.w_zone ?? ''} onChange={(e) => set('w_zone', e.target.value || null)}>
                     <option value="">— Nessuna —</option>
                     {legacyZone && <option value={legacyZone}>{legacyZone} (non in anagrafica)</option>}
                     {zoneOptions.map((z) => <option key={z.zone_id} value={z.zone_id}>{z.zone_name || z.zone_id}</option>)}
                   </select>
                 </Field>
-                <Field label="Job polling interval (ms)">
+                <Field info="w_job_polling_interval" label="Job polling interval (ms)">
                   <input {...num('w_job_polling_interval')} min={100} max={60000} step={100} />
                 </Field>
-                <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                  <input {...chk('w_active')} /> Attiva
-                </label>
+                <Check label="Attiva" info="w_active" input={chk('w_active')} className="self-end pb-2" />
               </Section>
 
               {reader === 'IMPINJ' && (
                 <>
                   <Section title={tcp ? 'Connessione TCP/IP' : 'Connessione Serial'} icon={tcp ? Wifi : Cable}>
-                    {tcp && <Field label="Indirizzo IP" className="col-span-2"><input {...txt('w_imp_ip', '192.168.0.100')} /></Field>}
-                    {serial && <Field label="Porta COM" className="col-span-2"><input {...txt('w_imp_comport', 'COM3')} /></Field>}
+                    {tcp && <Field info="w_imp_ip" label="Indirizzo IP" className="col-span-2"><input {...txt('w_imp_ip', '192.168.0.100')} /></Field>}
+                    {serial && <Field info="w_imp_comport" label="Porta COM" className="col-span-2"><input {...txt('w_imp_comport', 'COM3')} /></Field>}
                   </Section>
                   <Section title="Antenne IMPINJ">
                     {[1, 2, 3, 4].map((n) => (
                       <div key={n} className="grid gap-2 rounded-lg bg-muted/50 p-3">
-                        <label className="flex items-center gap-2 text-sm font-medium">
-                          <input {...chk(`w_imp_ant${n}`)} /> Antenna {n}
-                        </label>
-                        <Field label="Potenza (dBm)"><input {...num(`w_imp_ant${n}_power`)} /></Field>
-                        <Field label="RSSI min"><input {...num(`w_imp_ant${n}_rssi`)} /></Field>
+                        <Check label={`Antenna ${n}`} info="imp_ant" input={chk(`w_imp_ant${n}`)} className="font-medium" />
+                        <Field info="imp_power" label="Potenza (dBm)" hint={powerHint('impinj-dbm', editing[`w_imp_ant${n}_power`])}>
+                          <input {...num(`w_imp_ant${n}_power`)} min={10} max={33} />
+                        </Field>
+                        <Field info="imp_rssi" label="RSSI min (dBm)"><input {...num(`w_imp_ant${n}_rssi`)} max={0} /></Field>
                       </div>
                     ))}
                   </Section>
                   <Section title="Parametri IMPINJ">
-                    <Field label="RF Mode"><input {...txt('w_imp_rfmode')} /></Field>
-                    <Field label="Search Mode"><input {...txt('w_imp_searchmode')} /></Field>
-                    <Field label="Session"><input {...txt('w_imp_session')} /></Field>
-                    <Field label="Population"><input {...num('w_imp_population')} /></Field>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input {...chk('w_imp_suppression')} /> Suppression
-                    </label>
+                    <Field info="w_imp_rfmode" label="RF Mode"><input {...txt('w_imp_rfmode')} /></Field>
+                    <Field info="w_imp_searchmode" label="Search Mode"><input {...txt('w_imp_searchmode')} /></Field>
+                    <Field info="w_imp_session" label="Session"><input {...txt('w_imp_session')} /></Field>
+                    <Field info="w_imp_population" label="Population"><input {...num('w_imp_population')} /></Field>
+                    <Check label="Suppression" info="w_imp_suppression" input={chk('w_imp_suppression')} />
                   </Section>
                 </>
               )}
 
               {reader === 'CAEN' && (
                 <Section title="Connessione Serial e parametri CAEN" icon={Cable}>
-                  <Field label="Porta COM"><input {...txt('w_cae_comport', 'COM3')} /></Field>
-                  <Field label="Potenza"><input {...num('w_cae_readerpower')} /></Field>
-                  <Field label="Q Value"><input {...num('w_cae_readerqvalue')} /></Field>
-                  <Field label="Read Cycle"><input {...num('w_cae_readerreadcycle')} /></Field>
-                  <Field label="Session">
+                  <Field info="w_cae_comport" label="Porta COM"><input {...txt('w_cae_comport', 'COM3')} /></Field>
+                  <Field info="w_cae_readerpower" label="Potenza (mW)" hint={powerHint('caen-mw', editing.w_cae_readerpower)}><input {...num('w_cae_readerpower')} min={1} /></Field>
+                  <Field info="w_cae_readerqvalue" label="Q Value"><input {...num('w_cae_readerqvalue')} /></Field>
+                  <Field info="w_cae_readerreadcycle" label="Read Cycle"><input {...num('w_cae_readerreadcycle')} /></Field>
+                  <Field info="w_cae_readersession" label="Session">
                     <select className={inputCls} value={editing.w_cae_readersession ?? ''} onChange={(e) => set('w_cae_readersession', e.target.value)}>
                       {editing.w_cae_readersession && !['S0', 'S1', 'S2', 'S3'].includes(editing.w_cae_readersession) && (
                         <option value={editing.w_cae_readersession}>{editing.w_cae_readersession}</option>
@@ -370,31 +386,38 @@ export default function WorkstationsPage() {
                   <Section title={tcp ? 'Connessione TCP/IP' : 'Connessione Serial'} icon={tcp ? Wifi : Cable}>
                     {tcp && (
                       <>
-                        <Field label="Indirizzo IP" className="col-span-2"><input {...txt('w_nor_ip', '192.168.1.100')} /></Field>
-                        <Field label="Porta"><input {...num('w_nor_port')} /></Field>
+                        <Field info="w_nor_ip" label="Indirizzo IP" className="col-span-2"><input {...txt('w_nor_ip', '192.168.1.100')} /></Field>
+                        <Field info="w_nor_port" label="Porta"><input {...num('w_nor_port')} /></Field>
                       </>
                     )}
                     {serial && (
                       <>
-                        <Field label="Porta COM"><input {...txt('w_nor_comport', 'COM3')} /></Field>
-                        <Field label="USB path" className="col-span-2"><input {...txt('w_nor_usb_path')} /></Field>
+                        <Field info="w_nor_comport" label="Porta COM"><input {...txt('w_nor_comport', 'COM3')} /></Field>
+                        <Field info="w_nor_usb_path" label="USB path" className="col-span-2"><input {...txt('w_nor_usb_path')} /></Field>
                       </>
                     )}
-                    <Field label="Tipo connessione driver"><input {...txt('w_nor_connection_type')} /></Field>
+                    <Field info="w_nor_connection_type" label="Tipo connessione driver"><input {...txt('w_nor_connection_type')} /></Field>
                   </Section>
                   <Section title="Parametri NORDICID">
-                    <Field label="TX Level"><input {...num('w_nor_txlevel')} /></Field>
-                    <Field label="Q"><input {...num('w_nor_q')} /></Field>
-                    <Field label="Session"><input {...num('w_nor_session')} /></Field>
-                    <Field label="Rounds"><input {...num('w_nor_rounds')} /></Field>
-                    <Field label="Target"><input {...num('w_nor_target')} /></Field>
-                    <Field label="Antenna selezionata"><input {...num('w_nor_selected_antenna')} /></Field>
-                    <Field label="Antenna mask"><input {...num('w_nor_antenna_mask')} /></Field>
-                    <Field label="Link freq"><input {...num('w_nor_link_freq')} /></Field>
-                    <Field label="RX decoding"><input {...num('w_nor_rx_decoding')} /></Field>
-                    <Field label="TX modulation"><input {...num('w_nor_tx_modulation')} /></Field>
-                    <Field label="RSSI min"><input {...num('w_nor_rssimin')} /></Field>
-                    <Field label="RSSI max"><input {...num('w_nor_rssimax')} /></Field>
+                    <Field info="w_nor_model" label="Modello">
+                      <select className={inputCls} value={nordicModel(editing.w_nor_model).value} onChange={(e) => set('w_nor_model', e.target.value)}>
+                        {NORDIC_MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                      </select>
+                    </Field>
+                    <Field info="w_nor_txlevel" label="TX Level (0 = max)" hint={powerHint('nordic-level', editing.w_nor_txlevel, editing.w_nor_model)}>
+                      <input {...num('w_nor_txlevel')} min={0} max={19} />
+                    </Field>
+                    <Field info="w_nor_q" label="Q"><input {...num('w_nor_q')} /></Field>
+                    <Field info="w_nor_session" label="Session"><input {...num('w_nor_session')} /></Field>
+                    <Field info="w_nor_rounds" label="Rounds"><input {...num('w_nor_rounds')} /></Field>
+                    <Field info="w_nor_target" label="Target"><input {...num('w_nor_target')} /></Field>
+                    <Field info="w_nor_selected_antenna" label="Antenna selezionata"><input {...num('w_nor_selected_antenna')} /></Field>
+                    <Field info="w_nor_antenna_mask" label="Antenna mask"><input {...num('w_nor_antenna_mask')} /></Field>
+                    <Field info="w_nor_link_freq" label="Link freq"><input {...num('w_nor_link_freq')} /></Field>
+                    <Field info="w_nor_rx_decoding" label="RX decoding"><input {...num('w_nor_rx_decoding')} /></Field>
+                    <Field info="w_nor_tx_modulation" label="TX modulation"><input {...num('w_nor_tx_modulation')} /></Field>
+                    <Field info="w_nor_rssimin" label="RSSI min"><input {...num('w_nor_rssimin')} /></Field>
+                    <Field info="w_nor_rssimax" label="RSSI max"><input {...num('w_nor_rssimax')} /></Field>
                   </Section>
                 </>
               )}
@@ -406,10 +429,8 @@ export default function WorkstationsPage() {
               )}
 
               <Section title="Filtro EPC">
-                <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                  <input {...chk('w_epcfilter_enabled')} /> Abilitato
-                </label>
-                <Field label="Prefisso EPC" className="col-span-2"><input {...txt('w_epcfilter_prefix')} disabled={!editing.w_epcfilter_enabled} /></Field>
+                <Check label="Abilitato" info="w_epcfilter_enabled" input={chk('w_epcfilter_enabled')} className="self-end pb-2" />
+                <Field info="w_epcfilter_prefix" label="Prefisso EPC" className="col-span-2"><input {...txt('w_epcfilter_prefix')} disabled={!editing.w_epcfilter_enabled} /></Field>
               </Section>
             </div>
 
