@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { USER_HEADER } from '@/lib/adminGuard';
 import { importFile, importKindOf, type ImportKind } from '@/lib/importers';
 
 const KINDS: ImportKind[] = ['PRO', 'EPC', 'CHK', 'WO'];
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
     if (typeof content !== 'string' || !content.trim()) {
       return NextResponse.json({ error: 'File vuoto' }, { status: 400 });
     }
-    const r = await importFile(kind, content.replace(/^\uFEFF/, ''), logUser ?? 'system');
+    const r = await importFile(kind, content.replace(/^\uFEFF/, ''), logUser ?? 'system', parseInt(req.headers.get(USER_HEADER) || '', 10));
     return NextResponse.json({ file: fileName ?? '', kind, ...r });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Errore import' }, { status: 422 });

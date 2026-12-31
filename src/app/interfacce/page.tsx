@@ -81,6 +81,9 @@ export default function InterfaccePage() {
   const [lastRun, setLastRun]       = useState<string>('');
   const [importing, setImporting]   = useState(false);
   const [log, setLog]               = useState<LogEntry[]>([]);
+  // configurations.WO_Generate_Checklist dell'utente: l'import WO_ genera anche la checklist (codice = WO)
+  const [woChecklist, setWoChecklist] = useState<boolean | null>(null);
+  const [woChecklistSaving, setWoChecklistSaving] = useState(false);
   const [dbLogOpen, setDbLogOpen]   = useState(false);
   const [dbLog, setDbLog]           = useState<any[]>([]);
   const [dbLogLoading, setDbLogLoading] = useState(false);
@@ -89,6 +92,31 @@ export default function InterfaccePage() {
   // keep a ref in sync so the interval callback always sees fresh config
   const configRef = useRef<Config>(config);
   useEffect(() => { configRef.current = config; }, [config]);
+
+  useEffect(() => {
+    fetch('/api/configurations/user?key=WO_Generate_Checklist')
+      .then(r => r.json())
+      .then(d => { if (!d.error) setWoChecklist(d.value !== '0'); })
+      .catch(() => {});
+  }, []);
+
+  const toggleWoChecklist = async (on: boolean) => {
+    setWoChecklistSaving(true);
+    try {
+      const r = await fetch('/api/configurations/user', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'WO_Generate_Checklist', value: on ? '1' : '0' }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Errore salvataggio');
+      setWoChecklist(d.value !== '0');
+    } catch (e: any) {
+      addLog(`Parametro checklist WO non salvato: ${e.message}`, false);
+    } finally {
+      setWoChecklistSaving(false);
+    }
+  };
 
   // ─── Persist / restore ────────────────────────────────────────────────────
 
@@ -596,6 +624,22 @@ export default function InterfaccePage() {
                   </button>
                 </div>
               </div>
+              {sectionKey === 'workOrders' && (
+                <label
+                  className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-600 select-none"
+                  title="Parametro WO_Generate_Checklist in configurations (per utente)"
+                >
+                  <input
+                    type="checkbox"
+                    className="size-3.5"
+                    checked={woChecklist ?? true}
+                    disabled={woChecklist === null || woChecklistSaving}
+                    onChange={e => toggleWoChecklist(e.target.checked)}
+                  />
+                  Genera anche la checklist con codice = numero work order
+                  {woChecklistSaving && <span className="text-gray-400">salvataggio…</span>}
+                </label>
+              )}
             </div>
           ))}
         </div>

@@ -1,5 +1,6 @@
 import { pool, query } from '@/lib/db';
 import type { PoolClient } from 'pg';
+import { getUserConfig, getUserConfigByName } from '@/lib/userConfig';
 
 /**
  * Import dei file CSV (separatore ;) usati dagli Importers: PRO_ (prodotti), EPC_ (items),
@@ -226,12 +227,12 @@ export interface WoImportResult {
  * nuova chiave → riga nuova, righe del WO assenti dal file → eliminate se non ancora stampate (altrimenti restano,
  * con un avviso). Tutto il file in un'unica transazione: con un errore non viene importato nulla.
  *
- * Ogni WO è anche una checklist: `checklist.chk_code` = wo_number (note = titolo; luogo = luogo di default
+ * Se il parametro WO_Generate_Checklist dell'utente (configurations, default 1) è attivo, ogni WO è anche una checklist: `checklist.chk_code` = wo_number (note = titolo; luogo = luogo di default
  * dell'utente che importa, zona 'IMPORT WO' alla creazione), `checklist_products` = SKU del WO con la somma
  * delle quantità (su tutti gli Attr). Le righe di prodotto esistenti mantengono i risultati del controllo
  * (qta_exp/unexp/missing), quelle di SKU non più nel WO vengono eliminate; `checklist_items` non è toccata.
  */
-export async function importWO(content: string, logUser = ''): Promise<WoImportResult> {
+export async function importWO(content: string, logUser = '', withChecklist = true): Promise<WoImportResult> {
   const errors: string[] = [];
   const warnings: string[] = [];
   const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
@@ -372,8 +373,10 @@ export async function importWO(content: string, logUser = ''): Promise<WoImportR
         }
       }
 
-      await syncWoChecklist(client, woId, o.number, h.wo_title, userPlace);
-      result.checklists++;
+      if (withChecklist) {
+        await syncWoChecklist(client, woId, o.number, h.wo_title, userPlace);
+        result.checklists++;
+      }
     }
     await client.query('COMMIT');
     return result;
@@ -441,17 +444,22 @@ export function importKindOf(fileName: string): ImportKind | null {
 export interface ImportResult { rows: number; status: string; errors?: string[] }
 
 /** Importa il contenuto di un file; lancia un'eccezione se il file è da scartare (→ failed). */
-export async function importFile(kind: ImportKind, content: string, logUser: string): Promise<ImportResult> {
+/** userId: utente collegato (header x-rfid-user), per i parametri di configurations; senza, si usa logUser (nome). */
+export async function importFile(kind: ImportKind, content: string, logUser: string, userId?: number | null): Promise<ImportResult> {
   if (kind === 'PRO') return { rows: await importPRO(content), status: 'ok' };
   if (kind === 'EPC') return { rows: await importEPC(content), status: 'ok' };
   if (kind === 'CHK') {
     const r = await importCHK(content, logUser);
     return { rows: r.count, status: r.errors.length ? `ok (${r.errors.length} errori)` : 'ok', errors: r.errors.length ? r.errors : undefined };
   }
-  const r = await importWO(content, logUser);
+  const flag = userId != null && Number.isFinite(userId)
+    ? await getUserConfig(userId, 'WO_Generate_Checklist')
+    : await getUserConfigByName(logUser, 'WO_Generate_Checklist');
+  const withChecklist = flag !== '0';
+  const r = await importWO(content, logUser, withChecklist);
   return {
     rows: r.count,
-    status: `ok (${r.orders} WO, ${r.created} nuovi, ${r.checklists} checklist${r.warnings.length ? `, ${r.warnings.length} avvisi` : ''})`,
+    status: `ok (${r.orders} WO, ${r.created} nuovi, ${withChecklist ? `${r.checklists} checklist` : 'checklist non generate'}${r.warnings.length ? `, ${r.warnings.length} avvisi` : ''})`,
     errors: r.warnings.length ? r.warnings : undefined,
   };
 }

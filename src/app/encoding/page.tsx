@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Camera, CheckCircle2, Eraser, Loader2, Play, Radio, Save, Search, Square, X, XCircle } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Eraser, Loader2, Package, Play, Radio, Save, Search, Square, Wrench, X, XCircle } from 'lucide-react';
 import CameraScanner from '@/components/CameraScanner';
 import { cn } from '@/lib/utils';
 
 const AUTOSTART_KEY = 'rfid_encoding_autostart';
 const WS_KEY = 'rfid_encoding_ws'; // + id utente: workstation scelta nella pagina
+const TAB_KEY = 'rfid_encoding_tab';
 const POLL_EXTRA_MS = 150; // margine aggiunto a w_job_polling_interval
 const JOB_TIMEOUT_MS = 30000;
 const WRITE_TIMEOUT_MS = 60000; // WRITE: connessione, lettura, scrittura e verifica del tag
@@ -17,6 +18,32 @@ const ENCODING_TYPES: { value: EncodingType; label: string }[] = [
   { value: 0, label: 'Associazione' },
   { value: 1, label: 'SGTIN-96 WRITE' },
 ];
+/** Schede: encoding da prodotto (codice digitato), da righe di un Work Order o di una Checklist. */
+type Mode = 'product' | 'wo' | 'chk';
+const TABS: { value: Mode; label: string; icon: typeof Package }[] = [
+  { value: 'product', label: 'Encoding da Prodotto', icon: Package },
+  { value: 'wo', label: 'Encoding da Work Order', icon: Wrench },
+  { value: 'chk', label: 'Encoding da Checklist', icon: ClipboardList },
+];
+interface DocRow {
+  row_id: number;
+  sku: string;
+  description: string | null;
+  qta: number;
+  encoded: number;
+  attr1: string | null;
+  attr2: string | null;
+  attr3: string | null;
+  known: boolean;
+}
+interface Doc {
+  kind: 'wo' | 'chk';
+  id: number;
+  code: string;
+  title: string | null;
+  status: string | null;
+  rows: DocRow[];
+}
 interface JobResult {
   response: number;
   text: string | null;
@@ -111,6 +138,12 @@ export default function EncodingPage() {
   const [picker, setPicker] = useState<string | null>(null); // testo per la selezione da codice parziale
   const [encodingType, setEncodingType] = useState<EncodingType>(0);
   const [writeResult, setWriteResult] = useState<WriteResult | null>(null);
+  const [mode, setMode] = useState<Mode>('product');
+  const [docCode, setDocCode] = useState('');
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [docLoading, setDocLoading] = useState(false);
+  const [docList, setDocList] = useState<{ code: string; title: string | null }[]>([]);
+  const [selRow, setSelRow] = useState<number | null>(null);
 
   const codeRef = useRef<HTMLInputElement>(null);
   const phaseRef = useRef<Phase>('idle');
@@ -124,11 +157,18 @@ export default function EncodingPage() {
   const autoConfirmRef = useRef<() => void>(() => {});
   const lookingUpRef = useRef(false);
   const encodingTypeRef = useRef<EncodingType>(0);
+  const modeRef = useRef<Mode>('product');
+  const selRowRef = useRef<number | null>(null);
+  const docCodeRef = useRef<HTMLInputElement>(null);
+  const docRef = useRef<Doc | null>(null);
 
   useEffect(() => { productRef.current = product; }, [product]);
   useEffect(() => { readsRef.current = reads; }, [reads]);
   useEffect(() => { autostartRef.current = autostart; }, [autostart]);
   useEffect(() => { encodingTypeRef.current = encodingType; }, [encodingType]);
+  useEffect(() => { modeRef.current = mode; }, [mode]);
+  useEffect(() => { docRef.current = doc; }, [doc]);
+  useEffect(() => { selRowRef.current = selRow; }, [selRow]);
 
   const ws = ctx?.workstation ?? null;
   const interval = (ws?.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
@@ -141,6 +181,11 @@ export default function EncodingPage() {
   // ─── Avvio: utente, workstation, autostart ────────────────────────────────
   useEffect(() => {
     setAutostart(localStorage.getItem(AUTOSTART_KEY) === '1');
+    const t = localStorage.getItem(TAB_KEY);
+    if (t === 'wo' || t === 'chk') {
+      setMode(t);
+      modeRef.current = t;
+    }
     try {
       const u = JSON.parse(localStorage.getItem('user') || 'null');
       if (u?.id != null) setUserId(Number(u.id));
@@ -383,19 +428,129 @@ export default function EncodingPage() {
         setPicker(id);
         return;
       }
-      setProduct(d);
-      productRef.current = d;
-      if (autostartRef.current && phaseRef.current === 'idle' && ctxRef.current?.workstation) {
-        // SGTIN-96 WRITE: niente lettura, la scrittura parte subito
-        if (encodingTypeRef.current === 1) writeSave(true);
-        else start();
-      }
+      applyProduct(d);
     } catch (e: any) {
       setMsg({ kind: 'error', text: e.message });
     } finally {
       lookingUpRef.current = false;
       setLookingUp(false);
     }
+  };
+
+  /** Prodotto selezionato (da codice o da riga del documento); con Autostart avvia lettura o scrittura. */
+  const applyProduct = (d: Product) => {
+    setProduct(d);
+    productRef.current = d;
+    if (autostartRef.current && phaseRef.current === 'idle' && ctxRef.current?.workstation) {
+      // SGTIN-96 WRITE: niente lettura, la scrittura parte subito
+      if (encodingTypeRef.current === 1) writeSave(true);
+      else start();
+    }
+  };
+
+  // ─── Work Order / Checklist ───────────────────────────────────────────────
+  const changeMode = (m: Mode) => {
+    if (m === modeRef.current || phaseRef.current !== 'idle' || connectedRef.current) return;
+    setMode(m);
+    modeRef.current = m;
+    localStorage.setItem(TAB_KEY, m);
+    setProduct(null);
+    productRef.current = null;
+    setCode('');
+    setDoc(null);
+    setDocCode('');
+    setSelRow(null);
+    selRowRef.current = null;
+    setMsg(null);
+    setWriteResult(null);
+  };
+
+  useEffect(() => {
+    if (mode === 'product') return;
+    setDocList([]);
+    fetch(`/api/encoding/document?kind=${mode}&list=1`)
+      .then((r) => r.json())
+      .then((d) => Array.isArray(d) && setDocList(d))
+      .catch(() => {});
+  }, [mode]);
+
+  const loadDoc = async (value?: string) => {
+    const c = (value ?? docCode).trim();
+    const kind = modeRef.current;
+    if (!c || kind === 'product' || docLoading || phaseRef.current !== 'idle') return;
+    if (value !== undefined) setDocCode(c);
+    setDocLoading(true);
+    setMsg(null);
+    try {
+      const d = await fetch(`/api/encoding/document?kind=${kind}&code=${encodeURIComponent(c)}`).then((r) => r.json());
+      if (d.error) throw new Error(d.error);
+      setProduct(null);
+      productRef.current = null;
+      setSelRow(null);
+      selRowRef.current = null;
+      if (!d.found) {
+        setDoc(null);
+        setMsg({ kind: 'error', text: `${kind === 'wo' ? 'Work order' : 'Checklist'} "${c}" non trovat${kind === 'wo' ? 'o' : 'a'}.` });
+        return;
+      }
+      setDoc(d);
+      setDocCode(d.code);
+      if (!d.rows.length) setMsg({ kind: 'info', text: 'Nessuna riga di dettaglio.' });
+      else if (d.rows.length === 1) selectRow(d.rows[0]);
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
+    } finally {
+      setDocLoading(false);
+    }
+  };
+
+  const selectRow = async (row: DocRow) => {
+    if (phaseRef.current !== 'idle' || connectedRef.current || lookingUpRef.current) return;
+    setSelRow(row.row_id);
+    selRowRef.current = row.row_id;
+    setMsg(null);
+    setWriteResult(null);
+    lookingUpRef.current = true;
+    setLookingUp(true);
+    try {
+      const d = await fetch(`/api/encoding/product?id=${encodeURIComponent(row.sku)}`).then((r) => r.json());
+      if (d.error) throw new Error(d.error);
+      if (!d.found) {
+        setProduct(null);
+        productRef.current = null;
+        setMsg({ kind: 'error', text: `SKU ${row.sku} non presente in Prodotti: la riga non può essere codificata.` });
+        return;
+      }
+      applyProduct(d);
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
+    } finally {
+      lookingUpRef.current = false;
+      setLookingUp(false);
+    }
+  };
+
+  /** Destinazione del contatore Encoded per /api/encoding/confirm (solo schede Work Order / Checklist). */
+  const confirmTarget = () => {
+    const m = modeRef.current;
+    return m !== 'product' && selRowRef.current != null ? { kind: m, rowId: selRowRef.current } : undefined;
+  };
+
+  /** Aggiorna il contatore della riga dopo CONFIRM; avvisa se si supera la quantità. */
+  const applyEncoded = (rowId: number | undefined, encoded: number | null | undefined): string => {
+    if (rowId == null || encoded == null) return '';
+    let note = '';
+    setDoc((d) => {
+      if (!d) return d;
+      return { ...d, rows: d.rows.map((r) => (r.row_id === rowId ? { ...r, encoded } : r)) };
+    });
+    const row = docRef.current?.rows.find((r) => r.row_id === rowId);
+    if (row) {
+      note = ` · Encoded ${encoded}/${row.qta}`;
+      if (encoded > row.qta) note += ' (quantità superata)';
+      else if (encoded === row.qta) note += ' (riga completata)';
+    }
+    return note;
   };
 
   const refreshCount = async (id: string) => {
@@ -437,6 +592,7 @@ export default function EncodingPage() {
           userId: ctx.user.usr_id,
           wsId: ctx.workstation!.w_id,
           epcs: rows.map((r) => ({ epc: r.im_epc, tid: r.im_tid })),
+          target: confirmTarget(),
         }),
       });
       const d = await res.json();
@@ -445,12 +601,15 @@ export default function EncodingPage() {
       setReads([]);
       beepOk();
       await refreshCount(product.product_id);
+      const note = applyEncoded(confirmTarget()?.rowId, d.encoded);
       setMsg({
         kind: 'ok',
-        text: `${auto ? 'Associazione automatica: r' : 'R'}egistrati ${d.inserted + d.updated} items per ${product.product_id} (${d.inserted} nuovi, ${d.updated} aggiornati) · ${[d.place, d.zone].filter(Boolean).join(' / ') || 'senza place/zone'}.`,
+        text: `${auto ? 'Associazione automatica: r' : 'R'}egistrati ${d.inserted + d.updated} items per ${product.product_id} (${d.inserted} nuovi, ${d.updated} aggiornati) · ${[d.place, d.zone].filter(Boolean).join(' / ') || 'senza place/zone'}${note}.`,
       });
-      setCode('');
-      codeRef.current?.focus();
+      if (modeRef.current === 'product') {
+        setCode('');
+        codeRef.current?.focus();
+      }
     } catch (e: any) {
       setMsg({ kind: 'error', text: e.message });
     } finally {
@@ -495,10 +654,13 @@ export default function EncodingPage() {
             userId: ctx.user.usr_id,
             wsId: ctx.workstation!.w_id,
             epcs: [{ epc, tid: null }],
+            target: confirmTarget(),
           }),
         });
         const d = await res.json();
         if (!res.ok) throw new Error(`Tag scritto, ma registrazione in Items non riuscita: ${d.error || res.status}`);
+        const note = applyEncoded(confirmTarget()?.rowId, d.encoded);
+        if (note) setMsg({ kind: 'ok', text: `Tag scritto per ${product.product_id}${note}.` });
       } else {
         setMsg({ kind: 'info', text: 'Tag scritto, ma EPC non riconosciuto nella risposta: item non registrato in Items.' });
       }
@@ -520,8 +682,10 @@ export default function EncodingPage() {
       }
       beepOk();
       await refreshCount(product.product_id);
-      setCode('');
-      codeRef.current?.focus();
+      if (modeRef.current === 'product') {
+        setCode('');
+        codeRef.current?.focus();
+      }
     } catch (e: any) {
       setMsg({ kind: 'error', text: e.message });
     } finally {
@@ -560,15 +724,7 @@ export default function EncodingPage() {
   return (
     <div className="mx-auto grid w-full max-w-7xl gap-3 p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:flex-nowrap">
-        <div className="flex min-w-0 items-baseline gap-3">
-          {/* titolo e selezioni sulla stessa riga: la descrizione si accorcia */}
-          <h1 className="text-xl font-bold tracking-tight">Encoding</h1>
-          <p className="truncate text-xs text-muted-foreground">
-            {encodingType === 1
-              ? 'Scrittura nel tag di un EPC SGTIN-96 del prodotto selezionato.'
-              : 'Associazione dei tag RFID letti al prodotto selezionato.'}
-          </p>
-        </div>
+        <h1 className="text-xl font-bold tracking-tight">Encoding</h1>
         <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
           {ctx && (
             <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-0.5 pr-1 pl-3" title="Workstation usata per la lettura">
@@ -637,8 +793,83 @@ export default function EncodingPage() {
         </p>
       )}
 
-      {/* Codice prodotto */}
+      {/* Schede: tipologia di encoding */}
+      <div className="flex flex-wrap gap-1 border-b border-border" role="tablist">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = mode === t.value;
+          return (
+            <button
+              key={t.value}
+              role="tab"
+              aria-selected={active}
+              onClick={() => changeMode(t.value)}
+              disabled={!active && (phase !== 'idle' || connectedRef.current)}
+              className={cn(
+                '-mb-px flex items-center gap-2 rounded-t-lg border px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50',
+                active
+                  ? 'border-border border-b-card bg-card text-primary'
+                  : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
+              )}
+            >
+              <Icon className="size-4" /> {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Codice prodotto / documento */}
       <div className="grid gap-2 rounded-2xl border border-border bg-card p-3 shadow-sm">
+        {mode !== 'product' ? (
+          <>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                loadDoc();
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <label className="flex min-w-60 flex-1 items-center gap-2">
+                <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
+                  {mode === 'wo' ? 'Codice Work Order' : 'Codice Checklist'}
+                </span>
+                <input
+                  ref={docCodeRef}
+                  autoFocus
+                  list={`enc-doc-${mode}`}
+                  value={docCode}
+                  onChange={(e) => setDocCode(e.target.value)}
+                  placeholder="Digita o leggi il codice…"
+                  disabled={phase !== 'idle'}
+                  className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-1.5 font-mono text-base"
+                />
+                <datalist id={`enc-doc-${mode}`}>
+                  {docList.map((d) => (
+                    <option key={d.code} value={d.code}>
+                      {d.title || ''}
+                    </option>
+                  ))}
+                </datalist>
+              </label>
+              <button
+                type="submit"
+                disabled={!docCode.trim() || docLoading || phase !== 'idle'}
+                className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              >
+                {docLoading ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Carica
+              </button>
+              <button
+                type="button"
+                onClick={() => setScanning(true)}
+                disabled={phase !== 'idle'}
+                className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              >
+                <Camera className="size-4" /> Fotocamera
+              </button>
+            </form>
+            {doc && <DocGrid doc={doc} selRow={selRow} locked={phase !== 'idle' || connectedRef.current || lookingUp} onSelect={selectRow} />}
+          </>
+        ) : (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -677,6 +908,7 @@ export default function EncodingPage() {
             <Camera className="size-4" /> Fotocamera
           </button>
         </form>
+        )}
 
         {product && (
           <div className="grid gap-1 rounded-xl bg-muted/50 px-3 py-2">
@@ -844,8 +1076,10 @@ export default function EncodingPage() {
               : isWrite
                 ? phase === 'saving'
                   ? 'Scrittura del tag in corso…'
-                  : 'Nessun tag scritto. Seleziona un prodotto, appoggia un solo tag sul reader e premi CONFIRM / WRITE.'
-                : 'Nessuna lettura. Seleziona un prodotto e premi START.'}
+                  : `Nessun tag scritto. Seleziona ${mode === 'product' ? 'un prodotto' : 'una riga'}, appoggia un solo tag sul reader e premi CONFIRM / WRITE.`
+                : mode === 'product'
+                  ? 'Nessuna lettura. Seleziona un prodotto e premi START.'
+                  : 'Nessuna lettura. Seleziona una riga e premi START.'}
           </p>
         )}
         {others > 0 && (
@@ -874,10 +1108,90 @@ export default function EncodingPage() {
           onClose={() => setScanning(false)}
           onResult={(text) => {
             setScanning(false);
-            lookup(text);
+            if (modeRef.current === 'product') lookup(text);
+            else loadDoc(text);
           }}
         />
       )}
+    </div>
+  );
+}
+
+// ─── Righe di Work Order / Checklist ────────────────────────────────────────
+function DocGrid({ doc, selRow, locked, onSelect }: { doc: Doc; selRow: number | null; locked: boolean; onSelect: (r: DocRow) => void }) {
+  const hasAttrs = doc.rows.some((r) => r.attr1 || r.attr2 || r.attr3);
+  const totQta = doc.rows.reduce((a, r) => a + (r.qta || 0), 0);
+  const totEnc = doc.rows.reduce((a, r) => a + (r.encoded || 0), 0);
+  return (
+    <div className="overflow-hidden rounded-xl border border-border">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border bg-muted/50 px-3 py-1.5 text-xs">
+        <p>
+          <span className="text-muted-foreground">{doc.kind === 'wo' ? 'Work Order' : 'Checklist'}</span>{' '}
+          <span className="font-mono text-sm font-semibold">{doc.code}</span>
+          {doc.title && <span className="ml-2 text-muted-foreground">{doc.title}</span>}
+          {doc.status && <span className="ml-2 rounded-full bg-card px-2 py-0.5 font-medium">{doc.status}</span>}
+        </p>
+        <p className="tabular-nums">
+          <span className="text-muted-foreground">Encoded</span> <span className="font-semibold">{totEnc}</span>
+          <span className="text-muted-foreground"> / {totQta}</span>
+          <span className="ml-3 text-muted-foreground">{doc.rows.length} righe · seleziona la riga da codificare</span>
+        </p>
+      </div>
+      <div className="max-h-72 overflow-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="sticky top-0 bg-card">
+            <tr className="border-b border-border text-xs text-muted-foreground">
+              <th className="w-8 px-3 py-1.5 font-medium" />
+              <th className="px-3 py-1.5 font-medium">UPC / ID</th>
+              <th className="px-3 py-1.5 font-medium">Descrizione</th>
+              {hasAttrs && <th className="px-3 py-1.5 font-medium">Attr1</th>}
+              {hasAttrs && <th className="px-3 py-1.5 font-medium">Attr2</th>}
+              {hasAttrs && <th className="px-3 py-1.5 font-medium">Attr3</th>}
+              <th className="px-3 py-1.5 text-right font-medium">Qtà</th>
+              <th className="px-3 py-1.5 text-right font-medium">Encoded</th>
+              <th className="w-32 px-3 py-1.5 font-medium" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {doc.rows.map((r) => {
+              const sel = r.row_id === selRow;
+              const done = r.qta > 0 && r.encoded >= r.qta;
+              const pct = r.qta > 0 ? Math.min(100, (r.encoded / r.qta) * 100) : 0;
+              return (
+                <tr
+                  key={r.row_id}
+                  onClick={() => !locked && onSelect(r)}
+                  className={cn(
+                    locked ? 'cursor-default' : 'cursor-pointer',
+                    sel ? 'bg-primary/10' : !locked && 'hover:bg-muted/50'
+                  )}
+                >
+                  <td className="px-3 py-1">
+                    <input type="radio" readOnly checked={sel} disabled={locked && !sel} className="size-3.5 accent-[var(--color-primary)]" aria-label={`Seleziona ${r.sku}`} />
+                  </td>
+                  <td className="px-3 py-1 font-mono text-xs font-medium">
+                    {r.sku}
+                    {!r.known && <span className="ml-2 font-sans text-[11px] text-amber-700">non in Prodotti</span>}
+                  </td>
+                  <td className="max-w-64 truncate px-3 py-1 text-xs" title={r.description ?? ''}>{r.description || '—'}</td>
+                  {hasAttrs && <td className="px-3 py-1 text-xs">{r.attr1 || '—'}</td>}
+                  {hasAttrs && <td className="px-3 py-1 text-xs">{r.attr2 || '—'}</td>}
+                  {hasAttrs && <td className="px-3 py-1 text-xs">{r.attr3 || '—'}</td>}
+                  <td className="px-3 py-1 text-right tabular-nums">{r.qta}</td>
+                  <td className={cn('px-3 py-1 text-right font-semibold tabular-nums', r.encoded > r.qta ? 'text-amber-700' : done && 'text-emerald-700')}>
+                    {r.encoded}
+                  </td>
+                  <td className="px-3 py-1">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" title={`${r.encoded} / ${r.qta}`}>
+                      <div className={cn('h-full rounded-full', done ? 'bg-emerald-600' : 'bg-primary')} style={{ width: `${pct}%` }} />
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

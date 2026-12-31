@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { USER_HEADER } from '@/lib/adminGuard';
 import * as ftp from 'basic-ftp';
 import { Writable } from 'stream';
 import { importFile, importKindOf } from '@/lib/importers';
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
 
         try {
           const content = await ftpDownload(client, src);
-          const r = await importFile(kind, content, logUser ?? 'system');
+          const r = await importFile(kind, content, logUser ?? 'system', parseInt(req.headers.get(USER_HEADER) || '', 10));
           imported = r.rows;
           status = r.status;
           chkErrors = r.errors ?? [];
