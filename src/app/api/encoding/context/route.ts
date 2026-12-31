@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { getActiveWorkstationId } from '@/lib/activeWorkstation';
 
 /** Dati dell'utente e della sua workstation di default per la pagina Encoding. */
 export async function GET(req: NextRequest) {
@@ -12,6 +13,8 @@ export async function GET(req: NextRequest) {
     );
     if (!u.rows.length) return NextResponse.json({ error: 'Utente non trovato' }, { status: 404 });
     const user = u.rows[0];
+    // workstation attiva: configurations.DefaultWorkstationId (riserva users.usr_def_work)
+    user.usr_def_work = await getActiveWorkstationId(Number(userId));
     let workstation = null;
     if (user.usr_def_work != null) {
       const w = await query(

@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, ChevronRight, LogOut, MapPin, PanelLeftClose, PanelLeftOpen, Radio } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Logo from '@/components/Logo';
 import ThemeToggle from '@/components/ThemeToggle';
 import { filterNav, isActive, SECTIONS_KEY, SIDEBAR_KEY, type NavItem } from './nav';
 import '@/lib/clientAuth'; // header utente sulle chiamate /api
+import { changeActiveWorkstation, WS_CHANGED_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
 
 /** Pagine a schermo intero, senza barra laterale. */
 const BARE_PREFIXES = ['/login', '/qr', '/bett', '/products/report', '/work-orders/report'];
@@ -116,6 +117,37 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [userId]);
+
+  // Place, zone e workstation attiva (configurations.DefaultWorkstationId)
+  const [ws, setWs] = useState<ActiveWsState | null>(null);
+  const [wsError, setWsError] = useState<string | null>(null);
+  useEffect(() => {
+    if (userId == null) {
+      setWs(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/workstations/active')
+      .then((r) => r.json())
+      .then((d) => !cancelled && !d.error && setWs(d))
+      .catch(() => {});
+    const onChange = (e: Event) => setWs((e as CustomEvent<ActiveWsState>).detail);
+    window.addEventListener(WS_CHANGED_EVENT, onChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(WS_CHANGED_EVENT, onChange);
+    };
+  }, [userId]);
+
+  const pickWorkstation = async (id: number) => {
+    setWsError(null);
+    try {
+      const d = await changeActiveWorkstation(id);
+      if (!d) setWsError('Ferma il reader in Encoding prima di cambiare workstation.');
+    } catch (e: any) {
+      setWsError(e.message);
+    }
+  };
 
   const sections = useMemo(() => filterNav(user?.functions, user?.functionsManaged, user?.groups), [user]);
 
@@ -228,13 +260,45 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <div className="flex items-center gap-3 border-t border-sidebar-border p-3">
-            {avatar}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{userName}</p>
-              {user?.place && <p className="truncate text-xs text-muted-foreground">Place: {user.place}</p>}
+          <div className="grid gap-2 border-t border-sidebar-border p-3">
+            <div className="flex items-center gap-3">
+              {avatar}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{userName}</p>
+                <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title="Place e zone di default dell'utente">
+                  <MapPin className="size-3 shrink-0" />
+                  <span className="truncate">
+                    {ws?.place ?? user?.place ?? '—'}
+                    {' / '}
+                    {ws ? ws.zone || '—' : '…'}
+                  </span>
+                </p>
+              </div>
+              {logoutButton}
             </div>
-            {logoutButton}
+            {ws && (
+              <label
+                className="flex items-center gap-1.5 rounded-md border border-sidebar-border bg-sidebar-accent/30 py-0.5 pl-2 text-xs"
+                title="Workstation attiva (configurations.DefaultWorkstationId): id usato per jobs e items_manager con RFID_Manager"
+              >
+                <Radio className="size-3.5 shrink-0 text-muted-foreground" />
+                <select
+                  value={ws.workstationId ?? ''}
+                  onChange={(e) => pickWorkstation(Number(e.target.value))}
+                  className="min-w-0 flex-1 truncate border-0 bg-transparent py-1 pr-6 pl-0 text-xs font-medium"
+                  aria-label="Workstation attiva"
+                >
+                  {!ws.workstation && <option value="">Nessuna workstation</option>}
+                  {ws.list.map((w) => (
+                    <option key={w.w_id} value={w.w_id} disabled={w.w_active === false}>
+                      {w.w_id} · {w.w_description || 'Workstation'}
+                      {w.w_active === false ? ' (non attiva)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {wsError && <p className="text-[11px] leading-tight text-red-600">{wsError}</p>}
           </div>
         </div>
 
@@ -255,7 +319,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           <div className="grid justify-items-center gap-2 border-t border-sidebar-border py-3">
-            <span title={userName}>{avatar}</span>
+            <span
+              title={`${userName}\nPlace: ${ws?.place ?? user?.place ?? '—'} · Zone: ${ws?.zone || '—'}\nWorkstation: ${ws?.workstation ? `${ws.workstation.w_id} · ${ws.workstation.w_description}` : '—'}`}
+            >
+              {avatar}
+            </span>
             {logoutButton}
           </div>
         </div>

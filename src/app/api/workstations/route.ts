@@ -84,6 +84,11 @@ export async function DELETE(req: NextRequest) {
     await client.query('BEGIN');
     // Gli utenti che la usavano come workstation di default restano senza
     const users = await client.query('UPDATE users SET usr_def_work = NULL WHERE usr_def_work = $1', [id]);
+    await client.query(
+      `UPDATE configurations SET config_value = '', updated_at = now()
+       WHERE lower(config_key) = 'defaultworkstationid' AND trim(config_value) = $1::text`,
+      [id]
+    );
     await client.query('DELETE FROM workstations WHERE w_id = $1', [id]);
     await client.query('COMMIT');
     return NextResponse.json({ success: true, usersUpdated: users.rowCount });

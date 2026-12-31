@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Eraser, Loader2, Package, Play, Radio, Save, Search, Square, Wrench, X, XCircle } from 'lucide-react';
 import CameraScanner from '@/components/CameraScanner';
 import { cn } from '@/lib/utils';
+import { changeActiveWorkstation, WS_CHANGED_EVENT, WS_REQUEST_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
 
 const AUTOSTART_KEY = 'rfid_encoding_autostart';
-const WS_KEY = 'rfid_encoding_ws'; // + id utente: workstation scelta nella pagina
 const TAB_KEY = 'rfid_encoding_tab';
 const POLL_EXTRA_MS = 150; // margine aggiunto a w_job_polling_interval
 const JOB_TIMEOUT_MS = 30000;
@@ -205,33 +205,57 @@ export default function EncodingPage() {
         if (d.error) throw new Error(d.error);
         const all: Workstation[] = Array.isArray(list) ? list : [];
         setWorkstations(all);
-        // Workstation scelta in precedenza in questa pagina, altrimenti quella di default dell'utente
-        const saved = Number(localStorage.getItem(`${WS_KEY}_${userId}`));
-        const chosen = all.find((w) => w.w_id === saved);
-        const next: Ctx = chosen ? { ...d, workstation: chosen } : d;
+        // Workstation attiva dell'utente (configurations.DefaultWorkstationId), la stessa della barra laterale
+        const next: Ctx = d;
         setCtx(next);
         ctxRef.current = next;
         const et: EncodingType = d.encodingType === 1 ? 1 : 0;
         setEncodingType(et);
         encodingTypeRef.current = et;
-        if (!next.workstation) setCtxError("Nessuna workstation di default associata all'utente: selezionala in alto a destra o in Utenti → Default Workstation.");
+        if (!next.workstation) setCtxError('Nessuna workstation attiva per l\'utente: selezionala in alto a destra o in basso a sinistra.');
       })
       .catch((e) => setCtxError(e.message));
   }, [userId]);
 
-  const changeWorkstation = (id: number) => {
-    const w = workstations.find((x) => x.w_id === id);
-    if (!w || !ctx || phaseRef.current !== 'idle' || connectedRef.current) return;
-    const next = { ...ctx, workstation: w };
+  /** Applica la workstation attiva (scelta qui o nella barra laterale). */
+  const applyWorkstation = useCallback((id: number | null, list?: Workstation[]) => {
+    const c = ctxRef.current;
+    if (!c) return;
+    const w = (list ?? workstations).find((x) => x.w_id === id) ?? null;
+    const next = { ...c, user: { ...c.user, usr_def_work: id }, workstation: w };
     setCtx(next);
     ctxRef.current = next;
+    readsRef.current = [];
     setReads([]);
-    setCtxError(null);
-    if (userId != null) {
-      if (w.w_id === ctx.user.usr_def_work) localStorage.removeItem(`${WS_KEY}_${userId}`);
-      else localStorage.setItem(`${WS_KEY}_${userId}`, String(w.w_id));
+    setCtxError(w ? null : 'Nessuna workstation attiva per l\'utente.');
+  }, [workstations]);
+
+  const changeWorkstation = async (id: number) => {
+    if (!ctx || phaseRef.current !== 'idle' || connectedRef.current) return;
+    try {
+      await changeActiveWorkstation(id); // configurations.DefaultWorkstationId → evento WS_CHANGED_EVENT
+    } catch (e: any) {
+      setMsg({ kind: 'error', text: e.message });
     }
   };
+
+  // Cambio dalla barra laterale: bloccato con il reader attivo; applicato quando avviene
+  useEffect(() => {
+    const onRequest = (e: Event) => {
+      if (phaseRef.current !== 'idle' || connectedRef.current) e.preventDefault();
+    };
+    const onChanged = (e: Event) => {
+      const d = (e as CustomEvent<ActiveWsState>).detail;
+      if (d.list) setWorkstations(d.list as Workstation[]);
+      applyWorkstation(d.workstationId, d.list as Workstation[]);
+    };
+    window.addEventListener(WS_REQUEST_EVENT, onRequest);
+    window.addEventListener(WS_CHANGED_EVENT, onChanged);
+    return () => {
+      window.removeEventListener(WS_REQUEST_EVENT, onRequest);
+      window.removeEventListener(WS_CHANGED_EVENT, onChanged);
+    };
+  }, [applyWorkstation]);
 
   const toggleAutostart = () => {
     setAutostart((v) => {
@@ -727,7 +751,7 @@ export default function EncodingPage() {
         <h1 className="text-xl font-bold tracking-tight">Encoding</h1>
         <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
           {ctx && (
-            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-0.5 pr-1 pl-3" title="Workstation usata per la lettura">
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-0.5 pr-1 pl-3" title="Workstation attiva (configurations.DefaultWorkstationId): id dei jobs e di items_manager per RFID_Manager">
               <Radio className={cn('size-4 shrink-0', phase === 'reading' ? 'animate-pulse text-primary' : 'text-muted-foreground')} />
               <select
                 value={ws?.w_id ?? ''}
@@ -738,8 +762,7 @@ export default function EncodingPage() {
                 {!ws && <option value="">Seleziona workstation…</option>}
                 {workstations.map((w) => (
                   <option key={w.w_id} value={w.w_id} disabled={w.w_active === false}>
-                    {w.w_description || `Workstation ${w.w_id}`}
-                    {w.w_id === ctx.user.usr_def_work ? ' (default)' : ''}
+                    {w.w_id} · {w.w_description || 'Workstation'}
                     {w.w_active === false ? ' — non attiva' : ''}
                   </option>
                 ))}

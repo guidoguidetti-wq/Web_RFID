@@ -1,3 +1,4 @@
+import { setActiveWorkstationId } from '@/lib/activeWorkstation';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { isAdminRequest, requireAdmin } from '@/lib/adminGuard';
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null, toWork(usr_def_work)]
     );
     const newUser = result.rows[0];
+    await setActiveWorkstationId(newUser.usr_id, newUser.usr_def_work ?? null); // configurations.DefaultWorkstationId
     await syncUserFunctions(newUser.usr_id);
     return NextResponse.json(hidePwd(newUser, await isAdminRequest(req)));
   } catch (error) {
@@ -59,6 +61,7 @@ export async function PUT(req: NextRequest) {
       'UPDATE users SET usr_name = $1, usr_pwd = COALESCE(NULLIF($2, \'\'), usr_pwd), usr_def_place = $3, usr_role = $4, usr_def_zone = $5, usr_def_work = $6 WHERE usr_id = $7 RETURNING *',
       [usr_name, usr_pwd, usr_def_place, usr_role, usr_def_zone || null, toWork(usr_def_work), usr_id]
     );
+    if (result.rows[0]) await setActiveWorkstationId(result.rows[0].usr_id, result.rows[0].usr_def_work ?? null);
     await syncUserFunctions(usr_id);
     return NextResponse.json(hidePwd(result.rows[0], await isAdminRequest(req)));
   } catch (error) {
