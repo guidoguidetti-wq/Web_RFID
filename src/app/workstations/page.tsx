@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, X, Save, Cpu, Cable, Wifi } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useIsAdmin } from '@/lib/clientAuth';
-import { hasChannel } from '@/lib/workstationReader';
 import { HELP, InfoTip, NORDIC_MODELS, nordicModel, powerHint } from './fieldHelp';
 
 type Row = Record<string, any>;
@@ -122,7 +121,6 @@ export default function WorkstationsPage() {
   const isNew = editing != null && editing.w_id == null;
   const reader: Reader | null = editing && isReader(editing.w_reader) ? editing.w_reader : null;
   const serial = editing?.w_connection === 'SERIAL';
-  const channelReady = rows.some(hasChannel); // colonna w_channel presente nel DB
   const tcp = editing?.w_connection === 'TCPIP';
 
   const set = (key: string, value: any) => setEditing((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -315,14 +313,6 @@ export default function WorkstationsPage() {
                     {allowedConn.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
                 </Field>
-                {channelReady && (
-                  <Field info="w_channel" label="Manager">
-                    <select className={inputCls} value={editing.w_channel ?? 'db'} onChange={(e) => set('w_channel', e.target.value)}>
-                      <option value="db">RFID_Manager (DB)</option>
-                      <option value="local">RFID_HUB (locale)</option>
-                    </select>
-                  </Field>
-                )}
                 <Field info="w_location" label="Place">
                   <select
                     className={inputCls}

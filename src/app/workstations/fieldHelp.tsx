@@ -162,10 +162,6 @@ export const HELP: Record<string, { title: string; body: React.ReactNode }> = {
     title: 'Connessione',
     body: <span>Come RFID_Manager raggiunge il reader: <b>TCP/IP</b> (indirizzo IP e porta) o <b>Serial</b> (porta COM / USB). Le opzioni dipendono dal reader.</span>,
   },
-  w_channel: {
-    title: 'Manager',
-    body: <span>Programma che comanda il reader dalla pagina Encoding: <b>RFID_Manager</b> (comandi tramite DB) o <b>RFID_HUB</b>, installato sul PC a cui è collegato il reader. Con RFID_HUB si lavora solo dal browser di quel PC.</span>,
-  },
   w_location: { title: 'Place', body: <span>Luogo fisico della postazione (anagrafica Places). Limita le Zone selezionabili.</span> },
   w_zone: { title: 'Zone', body: <span>Zona logica della postazione (anagrafica Zones), filtrata per il Place scelto.</span> },
   w_job_polling_interval: {

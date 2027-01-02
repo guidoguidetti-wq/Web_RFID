@@ -12,8 +12,8 @@ interface Handlers {
 }
 
 /**
- * Un ciclo di lettura sul manager locale: setup, connect, read start … read stop, disconnect.
- * enabled = la workstation attiva usa il manager locale; dev = il suo reader.
+ * Un ciclo di lettura su RFID_HUB: setup, connect, read start … read stop, disconnect.
+ * enabled = c'è una workstation attiva; dev = il suo reader.
  */
 export function useLocalReader(enabled: boolean, dev: string | null, handlers: Handlers) {
   const [state, setState] = useState<HubState>('connecting');
@@ -103,7 +103,7 @@ export function useLocalReader(enabled: boolean, dev: string | null, handlers: H
 
   const command = async <T,>(action: (h: RfidHub) => Promise<T>): Promise<T> => {
     const h = hub.current;
-    if (!h || h.state !== 'ready') throw new HubError('offline', 'Manager locale non collegato');
+    if (!h || h.state !== 'ready') throw new HubError('offline', 'RFID_HUB non collegato');
     busy.current = true;
     try {
       return await action(h);
@@ -218,7 +218,7 @@ export function useLocalReader(enabled: boolean, dev: string | null, handlers: H
       }
     });
 
-  const pair = (code: string, name: string) => hub.current?.pair(code, name) ?? Promise.reject(new HubError('offline', 'Manager locale non collegato'));
+  const pair = (code: string, name: string) => hub.current?.pair(code, name) ?? Promise.reject(new HubError('offline', 'RFID_HUB non collegato'));
 
   return { state, start, restart, stop, write, clear, pair };
 }

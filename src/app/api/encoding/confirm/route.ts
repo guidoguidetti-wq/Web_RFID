@@ -10,7 +10,7 @@ import { pool } from '@/lib/db';
 export async function POST(req: NextRequest) {
   const client = await pool.connect();
   try {
-    const { productId, userId, wsId, epcs, target } = await req.json();
+    const { productId, userId, epcs, target } = await req.json();
     if (!productId || !userId || !Array.isArray(epcs) || !epcs.length) {
       return NextResponse.json({ error: 'productId, userId ed epcs richiesti' }, { status: 400 });
     }
@@ -45,13 +45,6 @@ export async function POST(req: NextRequest) {
         [epc, productId, place ?? null, zone ?? null, tid || null]
       );
       if (r.rows[0].inserted) inserted++; else updated++;
-    }
-    if (wsId) {
-      await client.query('DELETE FROM items_manager WHERE im_w_id = $1 AND im_usr_id = $2 AND im_epc = ANY($3)', [
-        wsId,
-        String(userId),
-        list.map((e) => e.epc),
-      ]);
     }
     let encoded: number | null = null;
     if (target && (target.kind === 'wo' || target.kind === 'chk') && target.rowId) {

@@ -279,7 +279,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             {ws && (
               <label
                 className="flex items-center gap-1.5 rounded-md border border-sidebar-border bg-sidebar-accent/30 py-0.5 pl-2 text-xs"
-                title="Workstation attiva (configurations.DefaultWorkstationId): id usato per jobs e items_manager con RFID_Manager"
+                title="Workstation attiva (configurations.DefaultWorkstationId)"
               >
                 <Radio className="size-3.5 shrink-0 text-muted-foreground" />
                 <select

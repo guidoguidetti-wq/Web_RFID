@@ -1,29 +1,9 @@
 /**
- * Dalla riga di workstations ai parametri per RFID_HUB, il manager locale.
+ * Dalla riga di workstations ai parametri per RFID_HUB, il manager sul PC.
  * Protocollo e parametri per marca: C:\_RFID\RFID_HUB\docs\PROTOCOLLO.md
  */
 
 type Row = Record<string, any>;
-
-const LOCAL_KEY = 'rfidHubLocal';
-
-/** La colonna w_channel esiste nel DB (migrazione 2027-01-02_workstations_channel.sql)? */
-export const hasChannel = (w: Row | null | undefined) => !!w && 'w_channel' in w;
-
-/**
- * La workstation usa il manager locale? Decide workstations.w_channel; finché la colonna non c'è
- * vale la scelta di prova fatta su questo browser (pagina Encoding).
- */
-export function usesLocalManager(w: Row | null | undefined): boolean {
-  if (!w) return false;
-  if (hasChannel(w)) return w.w_channel === 'local';
-  return typeof window !== 'undefined' && localStorage.getItem(`${LOCAL_KEY}:${w.w_id}`) === '1';
-}
-
-export function setLocalTrial(wsId: number, on: boolean) {
-  if (on) localStorage.setItem(`${LOCAL_KEY}:${wsId}`, '1');
-  else localStorage.removeItem(`${LOCAL_KEY}:${wsId}`);
-}
 
 /** Identificativo del reader nel manager. */
 export const deviceId = (wsId: number) => `r-${wsId}`;
