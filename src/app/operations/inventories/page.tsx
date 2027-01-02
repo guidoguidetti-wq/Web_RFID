@@ -3,9 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Play, Square, CheckCircle, AlertTriangle, XCircle, Download } from 'lucide-react';
 import HubNotice from '@/components/HubNotice';
-import { useLocalReader } from '@/lib/useLocalReader';
-import { WS_CHANGED_EVENT, WS_REQUEST_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
-import { deviceId, readerSetup } from '@/lib/workstationReader';
+import { useOperationReader } from '@/lib/useOperationReader';
 
 const TYPE_LABELS: Record<number, string> = {
   4: 'No Checklist',
@@ -28,8 +26,6 @@ interface ReadingItem {
 
 type ViewMode = 'All' | 'Expected' | 'Unexpected' | 'Lost';
 
-type Phase = 'idle' | 'starting' | 'reading' | 'stopping';
-
 /** Inventario con il reader della workstation attiva: letture confrontate con una checklist o con Items. */
 export default function OperationInventoriesPage() {
   const [username, setUsername] = useState('');
@@ -38,34 +34,24 @@ export default function OperationInventoriesPage() {
   const [checklistId, setChecklistId] = useState<string>('');
   const [labels, setLabels] = useState<any[]>([]);
 
-  const [phase, setPhaseState] = useState<Phase>('idle');
-  const phaseRef = useRef<Phase>('idle');
-  const setPhase = (p: Phase) => { phaseRef.current = p; setPhaseState(p); };
-  const running = phase !== 'idle';
-  const [step, setStep] = useState('');
-  const [error, setError] = useState('');
-  const [wsId, setWsId] = useState<number | null>(null);
   const [items, setItems] = useState<ReadingItem[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>('All');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [statusFilters, setStatusFilters] = useState({ inv_expected: false, inv_unexpected: false, inv_lost: false });
 
-  /** EPC letti dal reader e, tra questi, quelli già registrati dal server. */
-  const readRef = useRef<string[]>([]);
+  /** EPC già registrati nella sessione sul server. */
   const savedRef = useRef(new Set<string>());
   const typeRef = useRef(type);
-  const saving = useRef<Promise<void>>(Promise.resolve());
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const reader = useLocalReader(wsId != null, wsId != null ? deviceId(wsId) : null, {
-    onTags: (tags) => { readRef.current = tags.map(t => t.epc); },
-    onLost: (reason) => {
-      stopTimer();
-      setPhase('idle');
-      setError(`Lettura interrotta: ${reason}. I tag già letti restano in elenco.`);
-      save().catch(() => {});
-    },
+  const op = useOperationReader(async (all) => {
+    const epcs = all.filter(e => !savedRef.current.has(e));
+    if (!epcs.length) return;
+    await post('/api/reading/scan', { username, type: typeRef.current, epcs });
+    epcs.forEach(e => savedRef.current.add(e));
+    await fetchItems();
   });
+  const { phase, step, error, setError } = op;
+  const running = phase !== 'idle';
 
   // Load user from localStorage
   useEffect(() => {
@@ -83,28 +69,6 @@ export default function OperationInventoriesPage() {
     return l ? (l.pr_lab || l.pr_des || key) : key;
   };
 
-  // Workstation attiva: la stessa della barra laterale; non si cambia con il reader in funzione
-  useEffect(() => {
-    fetch('/api/workstations/active')
-      .then(r => r.json())
-      .then((d: ActiveWsState) => setWsId(d.workstationId ?? null))
-      .catch(() => {});
-    const onRequest = (e: Event) => { if (phaseRef.current !== 'idle') e.preventDefault(); };
-    const onChanged = (e: Event) => setWsId((e as CustomEvent<ActiveWsState>).detail.workstationId);
-    window.addEventListener(WS_REQUEST_EVENT, onRequest);
-    window.addEventListener(WS_CHANGED_EVENT, onChanged);
-    return () => {
-      window.removeEventListener(WS_REQUEST_EVENT, onRequest);
-      window.removeEventListener(WS_CHANGED_EVENT, onChanged);
-      stopTimer();
-    };
-  }, []);
-
-  const stopTimer = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-
   const post = async (url: string, body: unknown) => {
     const res = await fetch(url, {
       method: 'POST',
@@ -120,71 +84,19 @@ export default function OperationInventoriesPage() {
     setItems(await res.json());
   };
 
-  /** Registra gli EPC nuovi e aggiorna l'elenco. Un invio alla volta: due insieme duplicherebbero gli EPC. */
-  const save = () => (saving.current = saving.current.catch(() => {}).then(saveNow));
-  const saveNow = async () => {
-    const epcs = readRef.current.filter(e => !savedRef.current.has(e));
-    if (!epcs.length) return;
-    await post('/api/reading/scan', { username, type: typeRef.current, epcs });
-    epcs.forEach(e => savedRef.current.add(e));
-    await fetchItems();
-  };
-
-  const tick = async () => {
-    try {
-      await save();
-      if (phaseRef.current === 'reading') setError('');
-    } catch (e: any) {
-      setError(`${e.message}. Riprovo.`);
-    }
-    if (phaseRef.current === 'reading') timer.current = setTimeout(tick, 1000);
-  };
-
   const handleStart = async () => {
     setError('');
     if (!username) { setError('Utente non identificato: effettua di nuovo il login.'); return; }
-    if (wsId == null) { setError('Nessuna workstation attiva: selezionala in basso a sinistra.'); return; }
     if ((type === 2 || type === 3) && !checklistId) { setError('Seleziona una checklist.'); return; }
-
-    setPhase('starting');
-    try {
-      setStep('Parametri…');
-      const list = await fetch('/api/workstations', { cache: 'no-store' }).then(r => r.json());
-      const row = Array.isArray(list) ? list.find((w: any) => w.w_id === wsId) : null;
-      if (!row) throw new Error(list?.error || `Workstation ${wsId} non trovata`);
-      const setup = readerSetup(row);
-
+    await op.start(async () => {
       await post('/api/reading/start', { username, type, checklist_id: checklistId || null });
       typeRef.current = type;
-      readRef.current = [];
       savedRef.current.clear();
       setViewMode('All');
       setFilters({});
       setStatusFilters({ inv_expected: false, inv_unexpected: false, inv_lost: false });
       await fetchItems(); // gli attesi della checklist, per ora tutti "lost"
-
-      await reader.start(setup, setStep);
-      setPhase('reading');
-      tick();
-    } catch (e: any) {
-      setPhase('idle');
-      setError(e.message);
-    } finally {
-      setStep('');
-    }
-  };
-
-  const handleStop = async () => {
-    stopTimer();
-    setPhase('stopping');
-    try {
-      await reader.stop();
-      await save();
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setPhase('idle');
-    }
+    });
   };
 
   const counts = useMemo(() => ({
@@ -258,7 +170,7 @@ export default function OperationInventoriesPage() {
         )}
       </div>
 
-      {wsId != null && <div className="mb-4 empty:hidden"><HubNotice state={reader.state} onPair={reader.pair} /></div>}
+      {op.active?.workstationId != null && <div className="mb-4 empty:hidden"><HubNotice state={op.hubState} onPair={op.pair} /></div>}
       {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
       {/* Config bar */}
@@ -313,7 +225,7 @@ export default function OperationInventoriesPage() {
             </button>
           ) : (
             <button
-              onClick={handleStop}
+              onClick={() => op.stop()}
               disabled={phase !== 'reading'}
               className="disabled:opacity-50 flex items-center gap-2 px-5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium transition-colors"
             >
