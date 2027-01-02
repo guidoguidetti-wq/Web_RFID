@@ -12,7 +12,7 @@ import '@/lib/clientAuth'; // header utente sulle chiamate /api
 import { changeActiveWorkstation, WS_CHANGED_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
 
 /** Pagine a schermo intero, senza barra laterale. */
-const BARE_PREFIXES = ['/login', '/qr', '/bett', '/products/report', '/work-orders/report'];
+const BARE_PREFIXES = ['/login', '/qr', '/bett', '/products/report', '/work-orders/report', '/rfid-hub'];
 
 interface StoredUser {
   id?: number;
