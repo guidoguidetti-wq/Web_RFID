@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { RfidHub, type HubDevice, type HubState, type HubSummary, type HubTag } from '@/lib/rfidHub';
+import { localPermission, RfidHub, type HubDevice, type HubState, type HubSummary, type HubTag } from '@/lib/rfidHub';
 
 /**
  * Pagina di prova (fase 1 di RFID_HUB): verifica che il browser comandi il manager installato sul PC.
@@ -23,6 +23,14 @@ const DEVICE_LABEL: Record<HubDevice['state'], string> = {
   error: 'Errore',
 };
 
+/** Parametri di partenza per marca: la fase 3 li prenderà dalla workstation. */
+const SAMPLE: Record<string, object> = {
+  SIMULATOR: { tags: 12, intervalMs: 50 },
+  CAEN: { comPort: 'COM4', power: 50, q: 4, readCycle: 0, session: 'S0' },
+  IMPINJ: { ip: '192.168.1.100', antennas: [{ port: 1, enabled: true, power: 30, rssiMin: -70 }], rfMode: 1000, searchMode: 2, session: 1, population: 200 },
+  NORDICID: { connection: 'TCPIP', ip: '192.168.1.100', port: 4333, txLevel: 0, q: 4, session: 0, antenna: 0, antennaMask: 1 },
+};
+
 const button =
   'rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40';
 const time = (v: string) => new Date(v).toLocaleTimeString('it-IT');
@@ -38,7 +46,9 @@ export default function RfidHubPage() {
   const [tags, setTags] = useState<Map<string, HubTag>>(new Map());
   const [summary, setSummary] = useState<HubSummary | null>(null);
   const [code, setCode] = useState('');
-  const [tagCount, setTagCount] = useState(12);
+  const [permission, setPermission] = useState('');
+  const [driver, setDriver] = useState('SIMULATOR');
+  const [settings, setSettings] = useState(JSON.stringify(SAMPLE.SIMULATOR));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -77,6 +87,17 @@ export default function RfidHubPage() {
     h.open();
     return () => h.close();
   }, [showTags]);
+
+  useEffect(() => {
+    let status: PermissionStatus | null = null;
+    const update = () => setPermission(status?.state ?? '');
+    localPermission().then((s) => {
+      status = s;
+      update();
+      s?.addEventListener('change', update);
+    });
+    return () => status?.removeEventListener('change', update);
+  }, []);
 
   const device = devices[dev];
   const rows = useMemo(() => Array.from(tags.values()).sort((a, b) => a.first.localeCompare(b.first)), [tags]);
@@ -121,12 +142,25 @@ export default function RfidHubPage() {
         </span>
       </header>
 
-      {state === 'offline' && (
+      {state !== 'ready' && state !== 'unpaired' && permission === 'prompt' && (
+        <p className="rounded-lg border border-border bg-card p-4 text-sm">
+          <b>Serve il tuo permesso.</b> Il browser sta chiedendo se questo sito può accedere ad altre app e servizi su questo dispositivo: scegli Consenti. Se
+          il messaggio non si vede, ricarica la pagina.
+        </p>
+      )}
+
+      {state !== 'ready' && state !== 'unpaired' && permission === 'denied' && (
+        <p className="rounded-lg border border-border bg-card p-4 text-sm">
+          <b>Permesso negato.</b> Apri le impostazioni del sito dall&apos;icona a sinistra dell&apos;indirizzo, consenti l&apos;accesso alle app di questo dispositivo e
+          ricarica la pagina.
+        </p>
+      )}
+
+      {state === 'offline' && permission !== 'prompt' && permission !== 'denied' && (
         <div className="rounded-lg border border-border bg-card p-4 text-sm">
           <p className="font-medium">Il browser non riesce a parlare con RFID_HUB su questo PC.</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
             <li>Verifica che RFID_HUB sia avviato.</li>
-            <li>Se il browser chiede di accedere a dispositivi o app di questo PC, scegli Consenti. Se hai già rifiutato, cambia il permesso dall&apos;icona a sinistra dell&apos;indirizzo.</li>
             <li>In RFID_HUB, apri Siti e abbinamenti e aggiungi l&apos;indirizzo di questo sito.</li>
             <li>Usa Chrome o Edge.</li>
           </ul>
@@ -178,18 +212,25 @@ export default function RfidHubPage() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-sm">
-              Tag simulati
-              <input
-                type="number"
-                min={0}
-                max={5000}
-                value={tagCount}
-                onChange={(e) => setTagCount(Number(e.target.value))}
-                className="w-24 rounded-lg border border-input bg-background px-2 py-2"
-              />
-            </label>
-            <button className={button} disabled={busy || !device || st === 'reading'} onClick={() => run('Setup', (h) => h.setup(dev, device.driver, { tags: tagCount, intervalMs: 50 }).then((r) => (r.applied ? 'Setup scritto sul reader' : 'Setup salvato, sarà scritto al connect')))}>Setup</button>
+            <select
+              value={driver}
+              onChange={(e) => {
+                setDriver(e.target.value);
+                setSettings(JSON.stringify(SAMPLE[e.target.value]));
+              }}
+              aria-label="Marca"
+              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+            >
+              {Object.keys(SAMPLE).map((d) => <option key={d}>{d}</option>)}
+            </select>
+            <input
+              value={settings}
+              onChange={(e) => setSettings(e.target.value)}
+              aria-label="Parametri (JSON)"
+              spellCheck={false}
+              className="min-w-64 flex-1 rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs"
+            />
+            <button className={button} disabled={busy || !device || st === 'reading'} onClick={() => run('Setup', (h) => h.setup(dev, driver, JSON.parse(settings)).then((r) => (r.applied ? 'Setup scritto sul reader' : 'Setup salvato, sarà scritto al connect')))}>Setup</button>
             <button className={button} disabled={busy || !(st === 'disconnected' || st === 'error')} onClick={() => run('Connect', (h) => h.connect(dev).then((d) => `Connesso: ${d.reader?.model}`))}>Connect</button>
             <button className={button} disabled={busy || st !== 'connected'} onClick={() => run('Read start', async (h) => { setTags(new Map()); setSummary(null); await h.readStart(dev); })}>Read start</button>
             <button className={button} disabled={busy || st !== 'reading'} onClick={() => run('Read stop', async (h) => { const s = await h.readStop(dev); showTags(s); setSummary(s); })}>Read stop</button>

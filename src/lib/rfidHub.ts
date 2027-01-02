@@ -70,6 +70,21 @@ function tabId() {
   return id;
 }
 
+/**
+ * Permesso del browser per parlare con i programmi di questo PC (richiesto ai siti HTTPS).
+ * null se il browser non lo prevede: in quel caso il collegamento è libero.
+ */
+export async function localPermission(): Promise<PermissionStatus | null> {
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try {
+      return await navigator.permissions.query({ name: name as PermissionName });
+    } catch {
+      // nome non previsto da questa versione del browser
+    }
+  }
+  return null;
+}
+
 export class RfidHub {
   private ws: WebSocket | null = null;
   private waiting = new Map<string, Waiter>();
