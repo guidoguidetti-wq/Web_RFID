@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { localPermission, RfidHub, type HubDevice, type HubState, type HubSummary, type HubTag } from '@/lib/rfidHub';
+import HubNotice from '@/components/HubNotice';
+import { RfidHub, type HubDevice, type HubState, type HubSummary, type HubTag } from '@/lib/rfidHub';
 
 /**
  * Pagina di prova (fase 1 di RFID_HUB): verifica che il browser comandi il manager installato sul PC.
@@ -23,7 +24,7 @@ const DEVICE_LABEL: Record<HubDevice['state'], string> = {
   error: 'Errore',
 };
 
-/** Parametri di partenza per marca: la fase 3 li prenderà dalla workstation. */
+/** Parametri di partenza per marca (Encoding li prende dalla workstation). */
 const SAMPLE: Record<string, object> = {
   SIMULATOR: { tags: 12, intervalMs: 50 },
   CAEN: { comPort: 'COM4', power: 50, q: 4, readCycle: 0, session: 'S0' },
@@ -45,8 +46,6 @@ export default function RfidHubPage() {
   const [dev, setDev] = useState('');
   const [tags, setTags] = useState<Map<string, HubTag>>(new Map());
   const [summary, setSummary] = useState<HubSummary | null>(null);
-  const [code, setCode] = useState('');
-  const [permission, setPermission] = useState('');
   const [driver, setDriver] = useState('SIMULATOR');
   const [settings, setSettings] = useState(JSON.stringify(SAMPLE.SIMULATOR));
   const [busy, setBusy] = useState(false);
@@ -87,17 +86,6 @@ export default function RfidHubPage() {
     h.open();
     return () => h.close();
   }, [showTags]);
-
-  useEffect(() => {
-    let status: PermissionStatus | null = null;
-    const update = () => setPermission(status?.state ?? '');
-    localPermission().then((s) => {
-      status = s;
-      update();
-      s?.addEventListener('change', update);
-    });
-    return () => status?.removeEventListener('change', update);
-  }, []);
 
   const device = devices[dev];
   const rows = useMemo(() => Array.from(tags.values()).sort((a, b) => a.first.localeCompare(b.first)), [tags]);
@@ -142,53 +130,7 @@ export default function RfidHubPage() {
         </span>
       </header>
 
-      {state !== 'ready' && state !== 'unpaired' && permission === 'prompt' && (
-        <p className="rounded-lg border border-border bg-card p-4 text-sm">
-          <b>Serve il tuo permesso.</b> Il browser sta chiedendo se questo sito può accedere ad altre app e servizi su questo dispositivo: scegli Consenti. Se
-          il messaggio non si vede, ricarica la pagina.
-        </p>
-      )}
-
-      {state !== 'ready' && state !== 'unpaired' && permission === 'denied' && (
-        <p className="rounded-lg border border-border bg-card p-4 text-sm">
-          <b>Permesso negato.</b> Apri le impostazioni del sito dall&apos;icona a sinistra dell&apos;indirizzo, consenti l&apos;accesso alle app di questo dispositivo e
-          ricarica la pagina.
-        </p>
-      )}
-
-      {state === 'offline' && permission !== 'prompt' && permission !== 'denied' && (
-        <div className="rounded-lg border border-border bg-card p-4 text-sm">
-          <p className="font-medium">Il browser non riesce a parlare con RFID_HUB su questo PC.</p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-            <li>Verifica che RFID_HUB sia avviato.</li>
-            <li>In RFID_HUB, apri Siti e abbinamenti e aggiungi l&apos;indirizzo di questo sito.</li>
-            <li>Usa Chrome o Edge.</li>
-          </ul>
-        </div>
-      )}
-
-      {state === 'unpaired' && (
-        <form
-          className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run('Abbinamento', (h) => h.pair(code, /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome').then(() => 'Browser abbinato'));
-          }}
-        >
-          <label className="text-sm">
-            <span className="mb-1 block">In RFID_HUB premi “Abbina browser” e scrivi qui il codice</span>
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              inputMode="numeric"
-              autoComplete="off"
-              aria-label="Codice di abbinamento"
-              className="w-40 rounded-lg border border-input bg-background px-3 py-2 font-mono text-lg tracking-widest"
-            />
-          </label>
-          <button className={button} disabled={busy || code.length !== 6}>Abbina</button>
-        </form>
-      )}
+      <HubNotice state={state} onPair={(code, name) => hub.current!.pair(code, name)} />
 
       {state === 'ready' && (
         <section className="space-y-3 rounded-lg border border-border bg-card p-4">

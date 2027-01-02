@@ -17,8 +17,7 @@ async function state(uid: number) {
   if (!u.rows.length) return null;
   const wsId = await getActiveWorkstationId(uid);
   const list = await query(
-    `SELECT w_id, w_description, w_reader, w_connection, w_active, w_job_polling_interval
-     FROM workstations ORDER BY w_id`
+    'SELECT * FROM workstations ORDER BY w_id'
   );
   return {
     place: u.rows[0].usr_def_place,

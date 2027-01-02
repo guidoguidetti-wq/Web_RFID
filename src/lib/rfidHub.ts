@@ -64,7 +64,7 @@ type Waiter = { resolve: (v: any) => void; reject: (e: Error) => void; timer: Re
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** Identifica la scheda: dopo una riconnessione o un aggiornamento pagina ritrova il suo reader. */
-function tabId() {
+export function hubClientId() {
   let id = sessionStorage.getItem(CLIENT_KEY);
   if (!id) sessionStorage.setItem(CLIENT_KEY, (id = randomId()));
   return id;
@@ -122,7 +122,7 @@ export class RfidHub {
 
   /** Primo collegamento: codice mostrato dalla finestra di RFID_HUB. */
   async pair(code: string, name: string) {
-    const r = await this.send('pair', { code, name, client: tabId() });
+    const r = await this.send('pair', { code, name, client: hubClientId() });
     localStorage.setItem(TOKEN_KEY, r.token);
     this.ready(r);
   }
@@ -153,7 +153,7 @@ export class RfidHub {
     const token = localStorage.getItem(TOKEN_KEY);
     if (!token) return this.setState('unpaired');
     try {
-      this.ready(await this.send('hello', { token, client: tabId() }));
+      this.ready(await this.send('hello', { token, client: hubClientId() }));
     } catch (e) {
       if (e instanceof HubError && e.code === 'unauthorized') {
         localStorage.removeItem(TOKEN_KEY); // abbinamento revocato

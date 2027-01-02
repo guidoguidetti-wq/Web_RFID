@@ -18,8 +18,7 @@ export async function GET(req: NextRequest) {
     let workstation = null;
     if (user.usr_def_work != null) {
       const w = await query(
-        `SELECT w_id, w_description, w_reader, w_connection, w_active, w_job_polling_interval
-         FROM workstations WHERE w_id = $1`,
+        'SELECT * FROM workstations WHERE w_id = $1',
         [user.usr_def_work]
       );
       workstation = w.rows[0] ?? null;

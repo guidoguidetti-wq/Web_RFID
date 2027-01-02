@@ -3,13 +3,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Camera, CheckCircle2, ClipboardList, Eraser, Loader2, Package, Play, Radio, Save, Search, Square, Wrench, X, XCircle } from 'lucide-react';
 import CameraScanner from '@/components/CameraScanner';
+import HubNotice from '@/components/HubNotice';
+import type { HubState, HubTag } from '@/lib/rfidHub';
+import { useLocalReader } from '@/lib/useLocalReader';
 import { cn } from '@/lib/utils';
 import { changeActiveWorkstation, WS_CHANGED_EVENT, WS_REQUEST_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
+import { deviceId, hasChannel, readerSetup, setLocalTrial, usesLocalManager } from '@/lib/workstationReader';
 
 const AUTOSTART_KEY = 'rfid_encoding_autostart';
 const TAB_KEY = 'rfid_encoding_tab';
 const POLL_EXTRA_MS = 150; // margine aggiunto a w_job_polling_interval
 const JOB_TIMEOUT_MS = 30000;
+const STABLE_ROUNDS = 2; // Autostart: giri consecutivi con un solo tag prima del CONFIRM automatico
+const LOCAL_TICK_MS = 250; // manager locale: i tag arrivano da soli, il giro serve solo ai controlli
+const LOCAL_STABLE_ROUNDS = 6;
 const WRITE_TIMEOUT_MS = 60000; // WRITE: connessione, lettura, scrittura e verifica del tag
 
 /** Encoding Type (configurations.Encoding_Type): 0 = Associazione, 1 = SGTIN-96 WRITE */
@@ -62,6 +69,8 @@ interface Workstation {
   w_connection: string | null;
   w_active: boolean | null;
   w_job_polling_interval: number | null;
+  w_channel?: 'db' | 'local'; // assente finché non si esegue la migrazione
+  w_cae_readersession?: string | null;
 }
 interface Ctx {
   user: { usr_id: number; usr_name: string; usr_def_place: string | null; usr_def_zone: string | null; usr_def_work: number | null };
@@ -79,14 +88,22 @@ interface Read {
   im_tid: string | null;
   im_rssi: string | number | null;
   im_timestamp: string;
-  current_product: string | null;
+  current_product: string | null | undefined; // undefined = associazione non ancora verificata (manager locale)
   written?: boolean; // EPC scritto con WRITE SGTIN-96
   previous_epc?: string | null; // EPC del tag prima della scrittura
 }
 type Phase = 'idle' | 'starting' | 'reading' | 'stopping' | 'saving';
+const HUB_LABEL: Record<HubState, string> = {
+  connecting: 'collegamento…',
+  offline: 'non raggiungibile',
+  unpaired: 'da abbinare',
+  ready: 'collegato',
+};
 type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const WRITE_LOCAL_TEXT = 'La scrittura SGTIN-96 non è ancora disponibile con il manager locale: usa Encoding Type 0 · Associazione.';
 
 const readsUrl = (c: Ctx) => `/api/encoding/reads?wsId=${c.workstation!.w_id}&userId=${c.user.usr_id}`;
 
@@ -171,11 +188,80 @@ export default function EncodingPage() {
   useEffect(() => { selRowRef.current = selRow; }, [selRow]);
 
   const ws = ctx?.workstation ?? null;
-  const interval = (ws?.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
+  // Canale: RFID_HUB sul PC (local) oppure RFID_Manager tramite jobs e items_manager
+  const [, refreshChannel] = useState(0);
+  const local = usesLocalManager(ws);
+  const interval = local ? LOCAL_TICK_MS : (ws?.w_job_polling_interval || 1500) + POLL_EXTRA_MS;
+  const isLocal = () => usesLocalManager(ctxRef.current?.workstation);
 
   const setPhaseBoth = (p: Phase) => {
     phaseRef.current = p;
     setPhase(p);
+  };
+
+  // ─── Manager locale (RFID_HUB) ────────────────────────────────────────────
+  const localTagsRef = useRef<HubTag[]>([]);
+  const knownRef = useRef(new Map<string, string | null>()); // EPC → prodotto già associato
+
+  const showLocalReads = useCallback(() => {
+    const rows: Read[] = localTagsRef.current.map((t, i) => ({
+      im_id: i + 1,
+      im_epc: t.epc,
+      im_tid: t.tid ?? null,
+      im_rssi: t.rssi ?? null,
+      im_timestamp: t.first,
+      current_product: knownRef.current.get(t.epc),
+    }));
+    readsRef.current = rows;
+    setReads(rows);
+  }, []);
+
+  const reader = useLocalReader(local, ws ? deviceId(ws.w_id) : null, {
+    onTags: (tags) => {
+      localTagsRef.current = tags;
+      showLocalReads();
+    },
+    onLost: (reason) => {
+      stopReadsPolling();
+      connectedRef.current = false;
+      setPhaseBoth('idle');
+      setMsg({ kind: 'error', text: `Lettura interrotta: ${reason}. I tag già letti restano in elenco.` });
+    },
+  });
+
+  /** Cerca in Items il prodotto degli EPC appena letti. */
+  const checkKnown = async () => {
+    const epcs = localTagsRef.current.map((t) => t.epc).filter((e) => !knownRef.current.has(e));
+    if (!epcs.length) return;
+    const res = await fetch('/api/encoding/known', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ epcs }),
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'Errore verifica EPC');
+    epcs.forEach((e) => knownRef.current.set(e, d[e] ?? null));
+    showLocalReads();
+  };
+
+  const startLocal = async () => {
+    const id = ctxRef.current!.workstation!.w_id;
+    setStep('Parametri…');
+    const res = await fetch('/api/workstations', { cache: 'no-store' });
+    const list = await res.json();
+    const row = Array.isArray(list) ? list.find((w) => w.w_id === id) : null;
+    if (!row) throw new Error(list?.error || `Workstation ${id} non trovata`);
+    await reader.start(readerSetup(row), setStep);
+  };
+
+  const toggleLocalTrial = () => {
+    if (!ws || phaseRef.current !== 'idle' || connectedRef.current) return;
+    setLocalTrial(ws.w_id, !local);
+    localTagsRef.current = [];
+    readsRef.current = [];
+    setReads([]);
+    setMsg(null);
+    refreshChannel((n) => n + 1);
   };
 
   // ─── Avvio: utente, workstation, autostart ────────────────────────────────
@@ -302,12 +388,14 @@ export default function EncodingPage() {
   const fetchReads = useCallback(async () => {
     const c = ctxRef.current;
     if (!c?.workstation) return;
+    if (isLocal()) return checkKnown();
     const r = await fetch(readsUrl(c));
     const d = await r.json();
     if (Array.isArray(d)) {
       readsRef.current = d;
       setReads(d);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const stopReadsPolling = () => {
@@ -324,14 +412,14 @@ export default function EncodingPage() {
       } catch {
         /* riprova al prossimo giro */
       }
-      // Autostart: un solo item letto, stabile per due giri di polling → CONFIRM automatico
+      // Autostart: un solo item letto, stabile per alcuni giri → CONFIRM automatico
       const list = readsRef.current;
       const prod = productRef.current;
       const single =
-        autostartRef.current && list.length === 1 && !!prod &&
+        autostartRef.current && list.length === 1 && !!prod && list[0].current_product !== undefined &&
         (!list[0].current_product || list[0].current_product === prod.product_id);
       singleStableRef.current = single ? singleStableRef.current + 1 : 0;
-      if (single && singleStableRef.current >= 2 && phaseRef.current === 'reading') {
+      if (single && singleStableRef.current >= (isLocal() ? LOCAL_STABLE_ROUNDS : STABLE_ROUNDS) && phaseRef.current === 'reading') {
         singleStableRef.current = 0;
         autoConfirmRef.current();
         return;
@@ -344,7 +432,10 @@ export default function EncodingPage() {
   const clearReadsTable = async () => {
     const c = ctxRef.current;
     if (!c?.workstation) return;
-    await fetch(readsUrl(c), { method: 'DELETE' });
+    if (isLocal()) {
+      knownRef.current.clear(); // le associazioni possono essere cambiate
+      reader.clear();
+    } else await fetch(readsUrl(c), { method: 'DELETE' });
     readsRef.current = [];
     singleStableRef.current = 0;
     setReads([]);
@@ -358,13 +449,13 @@ export default function EncodingPage() {
     setPhaseBoth('starting');
     try {
       await clearReadsTable();
-      if (!connectedRef.current) {
+      if (isLocal()) await startLocal();
+      else if (!connectedRef.current) {
         const rc = await runJob('CONNECT');
         // 2 = errore, che include "reader già connesso": si prova comunque READ START
         if (rc === 1) connectedRef.current = true;
       }
-      const rs = await runJob('READ START');
-      if (rs !== 1) {
+      if (!isLocal() && (await runJob('READ START')) !== 1) {
         throw new Error('READ START non riuscito: reader non connesso o errore del reader (vedi RFID_Manager).');
       }
       connectedRef.current = true;
@@ -386,12 +477,17 @@ export default function EncodingPage() {
     setPhaseBoth('stopping');
     let ok = true;
     try {
-      if (wasReading) {
+      if (isLocal()) {
+        setStep('READ STOP…');
+        connectedRef.current = false;
+        await reader.stop();
+        await fetchReads().catch(() => {}); // solo lo stato dei tag in elenco
+      } else if (wasReading) {
         const r = await runJob('READ STOP');
         if (r !== 1) ok = false;
         await fetchReads(); // letture arrivate fino allo stop
       }
-      if (connectedRef.current || wasReading) {
+      if (!isLocal() && (connectedRef.current || wasReading)) {
         const d = await runJob('DISCONNECT');
         if (d !== 1) ok = false;
         connectedRef.current = false;
@@ -404,6 +500,7 @@ export default function EncodingPage() {
       setPhaseBoth('idle');
     }
     return ok;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runJob, fetchReads]);
 
   const stop = async () => {
@@ -418,14 +515,22 @@ export default function EncodingPage() {
       stopReadsPolling();
       setPhaseBoth('starting');
       try {
-        await runJob('READ STOP');
-        await clearReadsTable();
-        const rs = await runJob('READ START');
-        if (rs !== 1) throw new Error('READ START non riuscito dopo Clear.');
+        if (isLocal()) {
+          setStep('Nuova lettura…');
+          knownRef.current.clear();
+          singleStableRef.current = 0;
+          await reader.restart();
+        } else {
+          await runJob('READ STOP');
+          await clearReadsTable();
+          const rs = await runJob('READ START');
+          if (rs !== 1) throw new Error('READ START non riuscito dopo Clear.');
+        }
         setStep('');
         setPhaseBoth('reading');
         startReadsPolling();
       } catch (e: any) {
+        if (isLocal()) connectedRef.current = false; // reader già rilasciato
         setStep('');
         setPhaseBoth('idle');
         setMsg({ kind: 'error', text: e.message });
@@ -594,12 +699,13 @@ export default function EncodingPage() {
       return;
     }
 
-    await stopReader();
+    const stopped = await stopReader();
+    if (auto && !stopped && isLocal()) return; // elenco forse incompleto: decide l'operatore
     setPhaseBoth('saving');
     setStep('Registrazione items…');
     try {
       // dopo lo stop la griglia contiene anche le ultime letture
-      const latest = await fetch(readsUrl(ctx)).then((r) => r.json());
+      const latest = isLocal() ? readsRef.current : await fetch(readsUrl(ctx)).then((r) => r.json());
       const rows: Read[] = Array.isArray(latest) && latest.length ? latest : reads;
       if (auto && rows.length !== 1) {
         // altri tag letti fino allo stop: niente associazione automatica
@@ -614,7 +720,7 @@ export default function EncodingPage() {
         body: JSON.stringify({
           productId: product.product_id,
           userId: ctx.user.usr_id,
-          wsId: ctx.workstation!.w_id,
+          wsId: isLocal() ? undefined : ctx.workstation!.w_id, // solo per ripulire items_manager
           epcs: rows.map((r) => ({ epc: r.im_epc, tid: r.im_tid })),
           target: confirmTarget(),
         }),
@@ -652,6 +758,10 @@ export default function EncodingPage() {
     const product = productRef.current;
     const ctx = ctxRef.current;
     if (!product || !ctx?.workstation || (phaseRef.current !== 'idle' && phaseRef.current !== 'reading')) return;
+    if (isLocal()) {
+      setMsg({ kind: 'error', text: WRITE_LOCAL_TEXT });
+      return;
+    }
 
     if (phaseRef.current === 'reading' || connectedRef.current) await stopReader();
     setPhaseBoth('saving');
@@ -727,7 +837,7 @@ export default function EncodingPage() {
     return () => {
       stopReadsPolling();
       const c = ctxRef.current;
-      if (!c?.workstation || !connectedRef.current) return;
+      if (!c?.workstation || !connectedRef.current || isLocal()) return; // il manager locale lo libera useLocalReader
       const send = (command: string) =>
         fetch('/api/encoding/job', {
           method: 'POST',
@@ -741,15 +851,17 @@ export default function EncodingPage() {
 
   const busy = phase === 'starting' || phase === 'stopping' || phase === 'saving';
   const isWrite = encodingType === 1;
-  const canStart = !isWrite && !!product && !!ws && phase === 'idle';
+  const canStart = !isWrite && !!product && !!ws && phase === 'idle' && (!local || reader.state === 'ready');
+  // Con S2/S3 un tag già letto tace per un po': utile saperlo se l'elenco resta vuoto
+  const quietSession = local && /^"?S?[23]"?$/.test(ws?.w_cae_readersession ?? '') && ws?.w_reader === 'CAEN';
   const others = product ? reads.filter((r) => r.current_product && r.current_product !== product.product_id).length : 0;
 
   // ─── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="mx-auto grid w-full max-w-7xl gap-3 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:flex-nowrap">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h1 className="text-xl font-bold tracking-tight">Encoding</h1>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           {ctx && (
             <label className="flex items-center gap-2 rounded-lg border border-border bg-card py-0.5 pr-1 pl-3" title="Workstation attiva (configurations.DefaultWorkstationId): id dei jobs e di items_manager per RFID_Manager">
               <Radio className={cn('size-4 shrink-0', phase === 'reading' ? 'animate-pulse text-primary' : 'text-muted-foreground')} />
@@ -769,7 +881,7 @@ export default function EncodingPage() {
               </select>
               {ws && (
                 <span className="pr-2 text-xs whitespace-nowrap text-muted-foreground">
-                  {ws.w_reader} · {ws.w_job_polling_interval ?? 1500} ms
+                  {ws.w_reader} · {local ? `manager locale ${HUB_LABEL[reader.state]}` : `${ws.w_job_polling_interval ?? 1500} ms`}
                 </span>
               )}
             </label>
@@ -794,6 +906,15 @@ export default function EncodingPage() {
               </select>
             </label>
           )}
+          {ws && !hasChannel(ws) && (
+            <label
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 select-none"
+              title="Prova su questo browser: il reader è comandato da RFID_HUB, installato su questo PC, invece che da RFID_Manager"
+            >
+              <input type="checkbox" checked={local} onChange={toggleLocalTrial} disabled={phase !== 'idle' || connectedRef.current} />
+              <span className="font-medium">Manager locale (prova)</span>
+            </label>
+          )}
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 select-none">
             <span className="font-medium">Autostart</span>
             <button
@@ -813,6 +934,13 @@ export default function EncodingPage() {
       {ctxError && (
         <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           <AlertTriangle className="size-4 shrink-0" /> {ctxError}
+        </p>
+      )}
+
+      {local && <HubNotice state={reader.state} onPair={reader.pair} />}
+      {local && isWrite && (
+        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <AlertTriangle className="size-4 shrink-0" /> {WRITE_LOCAL_TEXT}
         </p>
       )}
 
@@ -986,7 +1114,7 @@ export default function EncodingPage() {
         </button>
         <button
           onClick={() => confirmSave()}
-          disabled={isWrite ? !product || !ws || phase !== 'idle' : !product || !reads.length || busy}
+          disabled={isWrite ? local || !product || !ws || phase !== 'idle' : !product || !reads.length || busy}
           className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
         >
           <Save className="size-4" /> {encodingType === 1 ? 'CONFIRM / WRITE' : 'CONFIRM / SAVE'}
@@ -1078,6 +1206,8 @@ export default function EncodingPage() {
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Scritto SGTIN-96</span>
                           {r.previous_epc && <span className="font-mono text-[11px] text-muted-foreground">prima: {r.previous_epc}</span>}
                         </span>
+                      ) : r.current_product === undefined ? (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Verifica…</span>
                       ) : !r.current_product ? (
                         <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">Nuovo</span>
                       ) : same ? (
@@ -1095,7 +1225,9 @@ export default function EncodingPage() {
         {!reads.length && (
           <p className="p-6 text-center text-sm text-muted-foreground">
             {phase === 'reading'
-              ? 'In attesa di tag…'
+              ? quietSession
+                ? 'In attesa di tag… Con la sessione S2/S3 della workstation un tag letto da poco può non rispondere: allontanalo per qualche secondo.'
+                : 'In attesa di tag…'
               : isWrite
                 ? phase === 'saving'
                   ? 'Scrittura del tag in corso…'
