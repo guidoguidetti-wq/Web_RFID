@@ -56,7 +56,7 @@ interface JobResult {
   text: string | null;
 }
 interface WriteResult {
-  jobId: number;
+  jobId: number | null; // null = manager locale, nessun job
   productId: string;
   response: number;
   text: string | null;
@@ -102,8 +102,6 @@ const HUB_LABEL: Record<HubState, string> = {
 type Msg = { kind: 'ok' | 'error' | 'info'; text: string } | null;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-const WRITE_LOCAL_TEXT = 'La scrittura SGTIN-96 non è ancora disponibile con il manager locale: usa Encoding Type 0 · Associazione.';
 
 const readsUrl = (c: Ctx) => `/api/encoding/reads?wsId=${c.workstation!.w_id}&userId=${c.user.usr_id}`;
 
@@ -244,14 +242,47 @@ export default function EncodingPage() {
     showLocalReads();
   };
 
-  const startLocal = async () => {
+  /** Parametri aggiornati della workstation attiva. */
+  const localSetup = async () => {
     const id = ctxRef.current!.workstation!.w_id;
     setStep('Parametri…');
     const res = await fetch('/api/workstations', { cache: 'no-store' });
     const list = await res.json();
     const row = Array.isArray(list) ? list.find((w) => w.w_id === id) : null;
     if (!row) throw new Error(list?.error || `Workstation ${id} non trovata`);
-    await reader.start(readerSetup(row), setStep);
+    return readerSetup(row);
+  };
+
+  const startLocal = async () => reader.start(await localSetup(), setStep);
+
+  /** WRITE con il manager locale: il sito assegna seriale ed EPC, il manager scrive e verifica. Non genera eccezioni. */
+  const writeLocal = async (productId: string) => {
+    const sgtin = async (reserve: boolean) => {
+      const res = await fetch('/api/encoding/sgtin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId, userId: ctxRef.current!.user.usr_id, reserve }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Errore calcolo EPC');
+      return d as { epc: string; gtin: string; serial: number };
+    };
+    try {
+      await sgtin(false); // prodotto codificabile? Prima di toccare il reader
+      let code = { epc: '', gtin: '', serial: 0 };
+      const w = await reader.write(await localSetup(), async () => (code = await sgtin(true)).epc, setStep);
+      return {
+        jobId: null, response: 1, epc: w.epc, previous: w.previous, tid: w.tid ?? null,
+        text: `SGTIN-96 ${w.epc} (GTIN ${code.gtin}, serial ${code.serial}) - previous EPC ${w.previous}`,
+      };
+    } catch (e: any) {
+      return { jobId: null, response: 2, epc: null, previous: null, tid: null, text: e.message as string };
+    }
+  };
+
+  const writeJob = async (productId: string) => {
+    const r = await runJobFull('WRITE', productId, WRITE_TIMEOUT_MS);
+    return { ...r, epc: writtenEpc(r.text), previous: previousEpc(r.text), tid: null };
   };
 
   const toggleLocalTrial = () => {
@@ -753,15 +784,12 @@ export default function EncodingPage() {
    * con j_param = codice prodotto (READ STOP + DISCONNECT prima, solo se il reader è ancora attivo).
    * RFID_Manager connette il reader, verifica che nel campo ci sia un solo tag, scrive e verifica l'EPC
    * SGTIN-96 e disconnette. Esito da j_response (1 ok, 2 ko) e j_responsetext.
+   * Con il manager locale gli stessi passi li fa writeLocal, senza job.
    */
   const writeSave = async (auto: boolean) => {
     const product = productRef.current;
     const ctx = ctxRef.current;
     if (!product || !ctx?.workstation || (phaseRef.current !== 'idle' && phaseRef.current !== 'reading')) return;
-    if (isLocal()) {
-      setMsg({ kind: 'error', text: WRITE_LOCAL_TEXT });
-      return;
-    }
 
     if (phaseRef.current === 'reading' || connectedRef.current) await stopReader();
     setPhaseBoth('saving');
@@ -770,14 +798,14 @@ export default function EncodingPage() {
       setWriteResult(null);
       readsRef.current = [];
       setReads([]);
-      const r = await runJobFull('WRITE', product.product_id, WRITE_TIMEOUT_MS);
+      const r = isLocal() ? await writeLocal(product.product_id) : await writeJob(product.product_id);
       setWriteResult({ jobId: r.jobId, productId: product.product_id, response: r.response, text: r.text });
       if (r.response !== 1) {
         beepKo();
         return;
       }
       // Tag scritto: registra il nuovo EPC in Items per il prodotto (place/zone dell'utente)
-      const epc = writtenEpc(r.text);
+      const epc = r.epc;
       if (epc) {
         setStep('Registrazione item…');
         const res = await fetch('/api/encoding/confirm', {
@@ -786,8 +814,8 @@ export default function EncodingPage() {
           body: JSON.stringify({
             productId: product.product_id,
             userId: ctx.user.usr_id,
-            wsId: ctx.workstation!.w_id,
-            epcs: [{ epc, tid: null }],
+            wsId: isLocal() ? undefined : ctx.workstation!.w_id,
+            epcs: [{ epc, tid: r.tid }],
             target: confirmTarget(),
           }),
         });
@@ -802,14 +830,14 @@ export default function EncodingPage() {
       if (epc) {
         // Griglia: EPC scritto e verificato da RFID_Manager
         const row: Read = {
-          im_id: r.jobId,
+          im_id: r.jobId ?? 1,
           im_epc: epc,
-          im_tid: null,
+          im_tid: r.tid,
           im_rssi: null,
           im_timestamp: new Date().toISOString(),
           current_product: product.product_id,
           written: true,
-          previous_epc: previousEpc(r.text),
+          previous_epc: r.previous,
         };
         readsRef.current = [row];
         setReads([row]);
@@ -938,11 +966,6 @@ export default function EncodingPage() {
       )}
 
       {local && <HubNotice state={reader.state} onPair={reader.pair} />}
-      {local && isWrite && (
-        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <AlertTriangle className="size-4 shrink-0" /> {WRITE_LOCAL_TEXT}
-        </p>
-      )}
 
       {/* Schede: tipologia di encoding */}
       <div className="flex flex-wrap gap-1 border-b border-border" role="tablist">
@@ -1114,7 +1137,7 @@ export default function EncodingPage() {
         </button>
         <button
           onClick={() => confirmSave()}
-          disabled={isWrite ? local || !product || !ws || phase !== 'idle' : !product || !reads.length || busy}
+          disabled={isWrite ? !product || !ws || phase !== 'idle' || (local && reader.state !== 'ready') : !product || !reads.length || busy}
           className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
         >
           <Save className="size-4" /> {encodingType === 1 ? 'CONFIRM / WRITE' : 'CONFIRM / SAVE'}
@@ -1143,7 +1166,8 @@ export default function EncodingPage() {
           </span>
           <div className="min-w-0 text-sm">
             <p className={cn('font-semibold', writeResult.response === 1 ? 'text-emerald-800' : 'text-red-700')}>
-              WRITE {writeResult.productId} · job {writeResult.jobId} · j_response {writeResult.response}
+              WRITE {writeResult.productId}
+              {writeResult.jobId != null && ` · job ${writeResult.jobId} · j_response ${writeResult.response}`}
             </p>
             <p className="mt-0.5 font-mono text-xs break-all text-gray-700">{writeResult.text || '(j_responsetext vuoto)'}</p>
           </div>

@@ -147,6 +147,11 @@ export class RfidHub {
   disconnect = (dev: string) => this.send('disconnect', { dev });
   readStart = (dev: string): Promise<{ session: string }> => this.send('read.start', { dev });
   readStop = (dev: string): Promise<HubSummary> => this.send('read.stop', { dev });
+  /** L'unico tag nel campo; errore se non ce n'è o sono più di uno. */
+  singleTag = (dev: string): Promise<{ epc: string; tid?: string }> => this.send('tag.single', { dev });
+  /** Cambia l'EPC del tag che ora ha l'EPC current; il manager rilegge per verifica. */
+  write = (dev: string, current: string, epc: string): Promise<{ epc: string; previous: string; tid?: string }> =>
+    this.send('write', { dev, current, epc }, 30000);
   getTags = (dev: string): Promise<HubSummary> => this.send('tags.get', { dev });
 
   private async hello() {

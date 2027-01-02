@@ -184,7 +184,41 @@ export function useLocalReader(enabled: boolean, dev: string | null, handlers: H
     }
   };
 
+  /**
+   * Scrive un tag: connette, controlla che sia uno solo, chiede l'EPC nuovo (reserve), scrive e disconnette.
+   * L'EPC si chiede dopo il controllo, per non sprecare seriali quando il tag manca.
+   */
+  const write = (setup: ReaderSetup, reserve: () => Promise<string>, onStep: (text: string) => void) =>
+    command(async (h) => {
+      const current = devices.current.get(setup.dev)?.state;
+      if (current === 'connected' || current === 'reading') await h.disconnect(setup.dev); // rifiutato se è di un altro
+      try {
+        onStep('SETUP…');
+        await h.setup(setup.dev, setup.driver, setup.settings);
+        onStep('CONNECT…');
+        await h.connect(setup.dev);
+        inUse.current = setup.dev;
+        onStep('Controllo del tag…');
+        const tag = await h.singleTag(setup.dev);
+        const epc = await reserve();
+        onStep('WRITE…');
+        try {
+          return await h.write(setup.dev, tag.epc, epc);
+        } catch (e) {
+          if (e instanceof HubError && (e.code === 'offline' || e.code === 'timeout')) {
+            throw new HubError('write_unknown', `Esito sconosciuto: ${e.message}. Controlla il tag prima di usarlo (EPC previsto ${epc}, prima ${tag.epc}); non è stato registrato in Items`);
+          }
+          throw e;
+        }
+      } catch (e) {
+        if (e instanceof HubError && e.code === 'unknown_command') throw new HubError('old_manager', 'Questa versione di RFID_HUB non scrive i tag: avvia la 0.2.0 o successiva');
+        throw e;
+      } finally {
+        await release(h).catch(() => {});
+      }
+    });
+
   const pair = (code: string, name: string) => hub.current?.pair(code, name) ?? Promise.reject(new HubError('offline', 'Manager locale non collegato'));
 
-  return { state, start, restart, stop, clear, pair };
+  return { state, start, restart, stop, write, clear, pair };
 }
