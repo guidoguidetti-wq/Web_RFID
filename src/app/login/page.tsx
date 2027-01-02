@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Logo from '@/components/Logo';
 import ThemeToggle from '@/components/ThemeToggle';
+import { isStationOnly } from '@/lib/station';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -26,7 +27,9 @@ export default function LoginPage() {
 
       if (data.success) {
         localStorage.setItem('user', JSON.stringify(data.user));
-        router.push('/menu');
+        // Chi ha solo operazioni, o arriva dal link per gli operatori, va a /station
+        const toStation = new URLSearchParams(window.location.search).get('next') === '/station';
+        router.push(toStation || isStationOnly(data.user) ? '/station' : '/menu');
       } else {
         setError(data.message || 'Credenziali non valide');
       }

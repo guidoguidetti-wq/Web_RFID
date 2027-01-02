@@ -1,8 +1,11 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
-import { ArrowLeft, Play, Square, CheckCircle, AlertTriangle, XCircle, Download, Layers } from 'lucide-react';
+import { Play, Square, CheckCircle, AlertTriangle, XCircle, Download } from 'lucide-react';
+import HubNotice from '@/components/HubNotice';
+import { useLocalReader } from '@/lib/useLocalReader';
+import { WS_CHANGED_EVENT, WS_REQUEST_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
+import { deviceId, readerSetup } from '@/lib/workstationReader';
 
 const TYPE_LABELS: Record<number, string> = {
   4: 'No Checklist',
@@ -25,28 +28,50 @@ interface ReadingItem {
 
 type ViewMode = 'All' | 'Expected' | 'Unexpected' | 'Lost';
 
-export default function LetturaPage() {
-  const router = useRouter();
+type Phase = 'idle' | 'starting' | 'reading' | 'stopping';
 
+/** Inventario con il reader della workstation attiva: letture confrontate con una checklist o con Items. */
+export default function OperationInventoriesPage() {
   const [username, setUsername] = useState('');
   const [type, setType] = useState<2 | 3 | 4>(4);
   const [checklists, setChecklists] = useState<any[]>([]);
   const [checklistId, setChecklistId] = useState<string>('');
   const [labels, setLabels] = useState<any[]>([]);
 
-  const [running, setRunning] = useState(false);
+  const [phase, setPhaseState] = useState<Phase>('idle');
+  const phaseRef = useRef<Phase>('idle');
+  const setPhase = (p: Phase) => { phaseRef.current = p; setPhaseState(p); };
+  const running = phase !== 'idle';
+  const [step, setStep] = useState('');
+  const [error, setError] = useState('');
+  const [wsId, setWsId] = useState<number | null>(null);
   const [items, setItems] = useState<ReadingItem[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>('All');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [statusFilters, setStatusFilters] = useState({ inv_expected: false, inv_unexpected: false, inv_lost: false });
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** EPC letti dal reader e, tra questi, quelli già registrati dal server. */
+  const readRef = useRef<string[]>([]);
+  const savedRef = useRef(new Set<string>());
+  const typeRef = useRef(type);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const reader = useLocalReader(wsId != null, wsId != null ? deviceId(wsId) : null, {
+    onTags: (tags) => { readRef.current = tags.map(t => t.epc); },
+    onLost: (reason) => {
+      stopTimer();
+      setPhase('idle');
+      setError(`Lettura interrotta: ${reason}. I tag già letti restano in elenco.`);
+      save().catch(() => {});
+    },
+  });
 
   // Load user from localStorage
   useEffect(() => {
     try {
       const raw = localStorage.getItem('user');
-      if (raw) setUsername(JSON.parse(raw).name || '');
+      if (raw) setUsername(`WEB-${JSON.parse(raw).id}`); // distinta dalla sessione dell'app Android
     } catch { /* noop */ }
 
     fetch('/api/checklists').then(r => r.json()).then(setChecklists).catch(() => {});
@@ -58,51 +83,109 @@ export default function LetturaPage() {
     return l ? (l.pr_lab || l.pr_des || key) : key;
   };
 
+  // Workstation attiva: la stessa della barra laterale; non si cambia con il reader in funzione
+  useEffect(() => {
+    fetch('/api/workstations/active')
+      .then(r => r.json())
+      .then((d: ActiveWsState) => setWsId(d.workstationId ?? null))
+      .catch(() => {});
+    const onRequest = (e: Event) => { if (phaseRef.current !== 'idle') e.preventDefault(); };
+    const onChanged = (e: Event) => setWsId((e as CustomEvent<ActiveWsState>).detail.workstationId);
+    window.addEventListener(WS_REQUEST_EVENT, onRequest);
+    window.addEventListener(WS_CHANGED_EVENT, onChanged);
+    return () => {
+      window.removeEventListener(WS_REQUEST_EVENT, onRequest);
+      window.removeEventListener(WS_CHANGED_EVENT, onChanged);
+      stopTimer();
+    };
+  }, []);
+
+  const stopTimer = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+
+  const post = async (url: string, body: unknown) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Errore del sito (${res.status})`);
+  };
+
   const fetchItems = async () => {
-    if (!username) return;
+    const res = await fetch(`/api/reading/items?username=${encodeURIComponent(username)}`);
+    if (!res.ok) throw new Error('Errore nel recupero delle letture');
+    setItems(await res.json());
+  };
+
+  /** Registra gli EPC nuovi e aggiorna l'elenco. Un invio alla volta: due insieme duplicherebbero gli EPC. */
+  const save = () => (saving.current = saving.current.catch(() => {}).then(saveNow));
+  const saveNow = async () => {
+    const epcs = readRef.current.filter(e => !savedRef.current.has(e));
+    if (!epcs.length) return;
+    await post('/api/reading/scan', { username, type: typeRef.current, epcs });
+    epcs.forEach(e => savedRef.current.add(e));
+    await fetchItems();
+  };
+
+  const tick = async () => {
     try {
-      const res = await fetch(`/api/reading/items?username=${encodeURIComponent(username)}`);
-      if (res.ok) setItems(await res.json());
-    } catch { /* noop */ }
+      await save();
+      if (phaseRef.current === 'reading') setError('');
+    } catch (e: any) {
+      setError(`${e.message}. Riprovo.`);
+    }
+    if (phaseRef.current === 'reading') timer.current = setTimeout(tick, 1000);
   };
 
   const handleStart = async () => {
-    if (!username) { alert('Utente non trovato. Effettua il login.'); return; }
-    if ((type === 2 || type === 3) && !checklistId) { alert('Seleziona una checklist.'); return; }
+    setError('');
+    if (!username) { setError('Utente non identificato: effettua di nuovo il login.'); return; }
+    if (wsId == null) { setError('Nessuna workstation attiva: selezionala in basso a sinistra.'); return; }
+    if ((type === 2 || type === 3) && !checklistId) { setError('Seleziona una checklist.'); return; }
 
+    setPhase('starting');
     try {
-      const res = await fetch('/api/reading/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, type, checklist_id: checklistId || null }),
-      });
-      if (!res.ok) { const e = await res.json(); alert('Errore avvio: ' + e.error); return; }
-    } catch (err) {
-      alert('Errore di connessione'); return;
+      setStep('Parametri…');
+      const list = await fetch('/api/workstations', { cache: 'no-store' }).then(r => r.json());
+      const row = Array.isArray(list) ? list.find((w: any) => w.w_id === wsId) : null;
+      if (!row) throw new Error(list?.error || `Workstation ${wsId} non trovata`);
+      const setup = readerSetup(row);
+
+      await post('/api/reading/start', { username, type, checklist_id: checklistId || null });
+      typeRef.current = type;
+      readRef.current = [];
+      savedRef.current.clear();
+      setViewMode('All');
+      setFilters({});
+      setStatusFilters({ inv_expected: false, inv_unexpected: false, inv_lost: false });
+      await fetchItems(); // gli attesi della checklist, per ora tutti "lost"
+
+      await reader.start(setup, setStep);
+      setPhase('reading');
+      tick();
+    } catch (e: any) {
+      setPhase('idle');
+      setError(e.message);
+    } finally {
+      setStep('');
     }
-
-    setItems([]);
-    setViewMode('All');
-    setFilters({});
-    setStatusFilters({ inv_expected: false, inv_unexpected: false, inv_lost: false });
-    setRunning(true);
-
-    // Fetch initial state (for pre-loaded lost items)
-    await fetchItems();
-
-    // Poll every 2 seconds
-    pollRef.current = setInterval(fetchItems, 2000);
   };
 
-  const handleStop = () => {
-    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-    setRunning(false);
-    fetchItems(); // final refresh
+  const handleStop = async () => {
+    stopTimer();
+    setPhase('stopping');
+    try {
+      await reader.stop();
+      await save();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setPhase('idle');
+    }
   };
-
-  useEffect(() => {
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
-  }, []);
 
   const counts = useMemo(() => ({
     total:      items.length,
@@ -157,7 +240,7 @@ export default function LetturaPage() {
     const blob = new Blob([[headers, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `lettura_${username}_${Date.now()}.csv`;
+    a.download = `inventario_${Date.now()}.csv`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
   };
 
@@ -167,16 +250,16 @@ export default function LetturaPage() {
     <div className="min-h-screen bg-gray-50 p-4">
       {/* Header */}
       <div className="flex items-center gap-3 mb-4">
-        <button onClick={() => { handleStop(); router.push('/interfacce'); }} className="text-gray-600 hover:text-gray-800">
-          <ArrowLeft size={22} />
-        </button>
-        <h1 className="text-xl font-bold text-gray-800">Lettura RFID</h1>
-        {running && (
+        <h1 className="text-xl font-bold text-gray-800">Inventories</h1>
+        {phase === 'reading' && (
           <span className="flex items-center gap-1 text-xs text-green-600 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full animate-pulse">
             <span className="w-2 h-2 bg-green-500 rounded-full"></span> In corso
           </span>
         )}
       </div>
+
+      {wsId != null && <div className="mb-4 empty:hidden"><HubNotice state={reader.state} onPair={reader.pair} /></div>}
+      {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
       {/* Config bar */}
       <div className="bg-white rounded-xl border border-gray-200 shadow p-4 mb-4 flex flex-wrap items-end gap-4">
@@ -231,9 +314,10 @@ export default function LetturaPage() {
           ) : (
             <button
               onClick={handleStop}
-              className="flex items-center gap-2 px-5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium transition-colors"
+              disabled={phase !== 'reading'}
+              className="disabled:opacity-50 flex items-center gap-2 px-5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium transition-colors"
             >
-              <Square size={16} /> Stop
+              <Square size={16} /> {phase === 'reading' ? 'Stop' : step || 'Attendi…'}
             </button>
           )}
           <button

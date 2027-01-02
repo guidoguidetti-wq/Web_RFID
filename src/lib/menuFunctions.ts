@@ -54,9 +54,9 @@ async function syncPlatform(platform: FunPlatform, list: { label: string; des: s
   const groups = list.map((f) => f.group);
   const added = await query(
     `INSERT INTO functions (fun_label, fun_des, fun_group, fun_platform)
-     SELECT m.label, m.des, NULLIF(m.grp, ''), $4
+     SELECT m.label, m.des, NULLIF(m.grp, ''), $4::varchar
      FROM unnest($1::varchar[], $2::text[], $3::varchar[]) AS m(label, des, grp)
-     WHERE NOT EXISTS (SELECT 1 FROM functions f WHERE f.fun_platform = $4 AND lower(f.fun_label) = lower(m.label))
+     WHERE NOT EXISTS (SELECT 1 FROM functions f WHERE f.fun_platform = $4::varchar AND lower(f.fun_label) = lower(m.label))
      RETURNING fun_id, fun_label, fun_platform`,
     [labels, des, groups, platform]
   );
@@ -66,7 +66,7 @@ async function syncPlatform(platform: FunPlatform, list: { label: string; des: s
      SET fun_des = CASE WHEN f.fun_des IS NULL OR f.fun_des = '' THEN m.des ELSE f.fun_des END,
          fun_group = CASE WHEN f.fun_group IS NULL OR f.fun_group = '' THEN NULLIF(m.grp, '') ELSE f.fun_group END
      FROM unnest($1::varchar[], $2::text[], $3::varchar[]) AS m(label, des, grp)
-     WHERE f.fun_platform = $4 AND lower(f.fun_label) = lower(m.label)
+     WHERE f.fun_platform = $4::varchar AND lower(f.fun_label) = lower(m.label)
        AND (f.fun_des IS NULL OR f.fun_des = '' OR f.fun_group IS NULL OR f.fun_group = '')`,
     [labels, des, groups, platform]
   );

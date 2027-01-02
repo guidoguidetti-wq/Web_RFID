@@ -16,6 +16,11 @@ import {
   MonitorCog,
   Radio,
   ListTodo,
+  Printer,
+  Info,
+  Repeat2,
+  ClipboardCheck,
+  DatabaseBackup,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -30,6 +35,8 @@ export interface NavItem {
   /** Etichetta in users_functions usata per abilitare la voce (case-insensitive). */
   fn?: string;
   exact?: boolean;
+  /** Non compare nel menù; pagina e funzione restano. */
+  hidden?: boolean;
 }
 
 export interface NavSection {
@@ -37,6 +44,9 @@ export interface NavSection {
   description?: string;
   items: NavItem[];
 }
+
+/** Sezione mostrata agli operatori nella pagina /station. */
+export const OPERATIONS = 'Operazioni';
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -64,8 +74,14 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    label: 'Operazioni',
-    items: [{ href: '/encoding', label: 'Encoding', icon: Radio, fn: 'Encoding' }],
+    label: OPERATIONS,
+    items: [
+      { href: '/encoding', label: 'Encoding', icon: Radio, fn: 'Encoding' },
+      { href: '/operations/print-encoding', label: 'PRINT/Encoding', icon: Printer, fn: 'PRINT/Encoding' },
+      { href: '/operations/tag-info', label: 'TAG Info', icon: Info, fn: 'TAG Info' },
+      { href: '/operations/movements', label: 'MOVEMENTS', icon: Repeat2, fn: 'MOVEMENTS' },
+      { href: '/operations/inventories', label: 'Inventories', icon: ClipboardCheck, fn: 'Inventories' },
+    ],
   },
   {
     label: 'Controllo Accessi',
@@ -79,7 +95,8 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Settings',
     items: [
       { href: '/workstations', label: 'Workstations', icon: MonitorCog, fn: 'Workstations' },
-      { href: '/jobs', label: 'Jobs Managers', icon: ListTodo, fn: 'Jobs Managers' },
+      { href: '/jobs', label: 'Jobs Managers', icon: ListTodo, fn: 'Jobs Managers', hidden: true },
+      { href: '/backup', label: 'Backup Data Base', icon: DatabaseBackup, fn: 'Backup Data Base' },
     ],
   },
   {
@@ -101,7 +118,9 @@ export function filterNav(
   managed?: boolean,
   groups?: Record<string, string>
 ): NavSection[] {
-  const base = groupNav(groups);
+  const base = groupNav(groups)
+    .map((s) => ({ ...s, items: s.items.filter((i) => !i.hidden) }))
+    .filter((s) => s.items.length > 0);
   if (!Array.isArray(functions) || (functions.length === 0 && !managed)) return base;
   const enabled = new Set(functions.map((f) => f.toLowerCase()));
   return base.map((s) => ({

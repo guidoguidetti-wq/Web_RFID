@@ -1,11 +1,12 @@
 # Stato sviluppo – punto di ripresa
 
-Ultimo aggiornamento: 28/12/2026. Leggere insieme a `CLAUDE.md` (regole del progetto) e a `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md` (DB condiviso con le altre applicazioni).
+Ultimo aggiornamento: 02/01/2027. Leggere insieme a `CLAUDE.md` (regole del progetto) e a `C:\_RFID\DATA_BASE\DB_UNIFORMAZIONE.md` (DB condiviso con le altre applicazioni).
 
 ## Modifiche recenti (Desktop_RFID, branch main)
 
 | Commit | Area | Cosa è stato fatto |
 |---|---|---|
+| (02/01) | Station / Operazioni / Backup | Pagina `/station` per gli operatori; nuove voci PRINT/Encoding, TAG Info, MOVEMENTS (da definire) e Inventories (vecchia Lettura RFID, ora con RFID_HUB); Jobs Managers nascosto; Backup Data Base in locale. Corretta la registrazione automatica delle funzioni (`menuFunctions.ts`), che falliva dall'introduzione di `fun_platform`. I vecchi backup fatti con pg_dump da Neon contengono l'opzione `pg_attver`, che un PostgreSQL normale rifiuta: vanno tolte quelle righe prima del ripristino. |
 | (02/01) | Encoding / Workstations | Encoding usa solo RFID_HUB, il servizio sul PC, al posto di RFID_Manager (tolti `/api/encoding/job` e `/api/encoding/reads`; nessuna migrazione DB). Provato con simulatore e CAEN R1280; provato anche NORDICID Sampo S1, da provare IMPINJ. Scrittura SGTIN-96 (RFID_HUB 0.2.0) provata con il simulatore e su un tag vero con CAEN R1280 e NORDICID Sampo S1; non ancora con IMPINJ. |
 | (31/12) | Workstations | Pulsante "i" accanto a ogni parametro con la spiegazione (`src/app/workstations/fieldHelp.tsx`, testi allineati a come RFID_Manager applica i valori): tabelle dBm ↔ mW per IMPINJ (dBm per antenna), CAEN (mW) e NORDICID (TX Level 0-19 invertito, S1 / S1 One); sotto i campi di potenza il valore convertito. Aggiunto il campo Modello Nordic (`w_nor_model`). Segnalati i parametri Nordic che RFID_Manager non applica (link freq, RX decoding, TX modulation, RSSI min/max). |
 | (31/12) | Workstation attiva | Record `configurations.DefaultWorkstationId` per ogni utente (script `2026-12-31_config_default_workstation.sql`, valore iniziale = `usr_def_work`). Barra laterale: utente, place / zone, selezione workstation (`id · descrizione`). Encoding usa la stessa workstation (tolta la scelta locale in localStorage). Utenti e cancellazione workstation aggiornano anche il record. RFID_Manager legge `DefaultWorkstationId` dal suo App.config: deve coincidere con la workstation scelta. |

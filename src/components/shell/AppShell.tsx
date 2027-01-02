@@ -1,27 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, ChevronRight, LogOut, MapPin, PanelLeftClose, PanelLeftOpen, Radio } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, LayoutDashboard, LogOut, MapPin, PanelLeftClose, PanelLeftOpen, Radio } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Logo from '@/components/Logo';
 import ThemeToggle from '@/components/ThemeToggle';
 import { filterNav, isActive, SECTIONS_KEY, SIDEBAR_KEY, type NavItem } from './nav';
-import '@/lib/clientAuth'; // header utente sulle chiamate /api
+import { isAdminUser, type StoredUser } from '@/lib/clientAuth'; // aggiunge anche l'header utente alle chiamate /api
+import { isStationOnly, operationItems, STATION_KEY, STATION_PATH } from '@/lib/station';
 import { changeActiveWorkstation, WS_CHANGED_EVENT, type ActiveWsState } from '@/lib/workstationEvents';
 
 /** Pagine a schermo intero, senza barra laterale. */
 const BARE_PREFIXES = ['/login', '/qr', '/bett', '/products/report', '/work-orders/report', '/rfid-hub'];
-
-interface StoredUser {
-  id?: number;
-  name?: string;
-  place?: string;
-  functions?: string[];
-  functionsManaged?: boolean;
-  groups?: Record<string, string>;
-}
 
 const itemBase =
   'group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring';
@@ -68,6 +60,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [user, setUser] = useState<StoredUser | null>(null);
+  const [mounted, setMounted] = useState(false);
   /** Sezioni del menù chiuse (per etichetta); persistite in localStorage. */
   const [closed, setClosed] = useState<Set<string>>(new Set());
 
@@ -88,13 +81,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     });
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
       const raw = localStorage.getItem('user');
       setUser(raw ? JSON.parse(raw) : null);
     } catch {
       setUser(null);
     }
+    setMounted(true);
   }, [pathname]);
 
   // Funzioni e sezioni del menù aggiornate dal server (non solo quelle salvate al login)
@@ -143,7 +137,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setWsError(null);
     try {
       const d = await changeActiveWorkstation(id);
-      if (!d) setWsError('Ferma il reader in Encoding prima di cambiare workstation.');
+      if (!d) setWsError('Ferma il reader prima di cambiare workstation.');
     } catch (e: any) {
       setWsError(e.message);
     }
@@ -160,7 +154,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [sections, pathname]);
 
   const bare = pathname === '/' || BARE_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'));
+
+  // Modalità operatore: inizia da /station e vale per la scheda, finché non si apre la Dashboard.
+  // Per chi ha solo operazioni abilitate vale sempre.
+  const station =
+    mounted && !bare &&
+    (pathname === STATION_PATH || isStationOnly(user) || (pathname !== '/menu' && sessionStorage.getItem(STATION_KEY) === '1'));
+  const redirect = !station
+    ? null
+    : !user
+      ? `/login?next=${STATION_PATH}`
+      : pathname === STATION_PATH || operationItems(user).some((i) => isActive(i, pathname))
+        ? null
+        : STATION_PATH;
+
+  useEffect(() => {
+    if (!mounted || bare) return;
+    if (station) sessionStorage.setItem(STATION_KEY, '1');
+    else sessionStorage.removeItem(STATION_KEY);
+    if (redirect) router.replace(redirect);
+  }, [mounted, bare, station, redirect, router]);
+
   if (bare) return <>{children}</>;
+  if (!mounted || redirect) return <div className="min-h-dvh bg-background" />;
 
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -170,7 +186,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     localStorage.removeItem('user');
-    router.push('/login');
+    sessionStorage.removeItem(STATION_KEY);
+    router.push(station ? `/login?next=${STATION_PATH}` : '/login');
   };
 
   const userName = user?.name || 'Utente';
@@ -196,6 +213,81 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <LogOut className="size-4" />
     </button>
   );
+  /** Utente, place/zone di default e workstation attiva. */
+  const userBlock = (
+    <div className="grid gap-2 border-t border-sidebar-border p-3">
+      <div className="flex items-center gap-3">
+        {avatar}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{userName}</p>
+          <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title="Place e zone di default dell'utente">
+            <MapPin className="size-3 shrink-0" />
+            <span className="truncate">
+              {ws?.place ?? user?.place ?? '—'}
+              {' / '}
+              {ws ? ws.zone || '—' : '…'}
+            </span>
+          </p>
+        </div>
+        {logoutButton}
+      </div>
+      {ws && (
+        <label
+          className="flex items-center gap-1.5 rounded-md border border-sidebar-border bg-sidebar-accent/30 py-0.5 pl-2 text-xs"
+          title="Workstation attiva (configurations.DefaultWorkstationId)"
+        >
+          <Radio className="size-3.5 shrink-0 text-muted-foreground" />
+          <select
+            value={ws.workstationId ?? ''}
+            onChange={(e) => pickWorkstation(Number(e.target.value))}
+            className="min-w-0 flex-1 truncate border-0 bg-transparent py-1 pr-6 pl-0 text-xs font-medium"
+            aria-label="Workstation attiva"
+          >
+            {!ws.workstation && <option value="">Nessuna workstation</option>}
+            {ws.list.map((w) => (
+              <option key={w.w_id} value={w.w_id} disabled={w.w_active === false}>
+                {w.w_id} · {w.w_description || 'Workstation'}
+                {w.w_active === false ? ' (non attiva)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {wsError && <p className="text-[11px] leading-tight text-red-600">{wsError}</p>}
+    </div>
+  );
+
+  if (station) {
+    return (
+      <div className="flex min-h-dvh flex-col lg:flex-row">
+        <aside className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:border-r lg:border-b-0">
+          <Link href={STATION_PATH} title="Operazioni" className="px-4 pt-4 pb-2">
+            <Logo className="mx-auto h-16 lg:h-24" />
+          </Link>
+          <div className="grid gap-1 px-3 pb-3">
+            {pathname !== STATION_PATH && (
+              <Link href={STATION_PATH} className={cn(itemBase, 'border border-sidebar-border py-3', itemIdle)}>
+                <ArrowLeft className="size-4 shrink-0" />
+                Operazioni
+              </Link>
+            )}
+            {isAdminUser(user) && (
+              <Link href="/menu" className={cn(itemBase, itemIdle)}>
+                <LayoutDashboard className="size-4 shrink-0" />
+                Menù completo
+              </Link>
+            )}
+          </div>
+          <div className="mt-auto">
+            <ThemeToggle className="mx-3 mb-3 w-fit" />
+            {userBlock}
+          </div>
+        </aside>
+        <main className="w-full min-w-0 flex-1">{children}</main>
+      </div>
+    );
+  }
+
   const toggle = (
     <button
       type="button"
@@ -260,46 +352,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <div className="grid gap-2 border-t border-sidebar-border p-3">
-            <div className="flex items-center gap-3">
-              {avatar}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{userName}</p>
-                <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title="Place e zone di default dell'utente">
-                  <MapPin className="size-3 shrink-0" />
-                  <span className="truncate">
-                    {ws?.place ?? user?.place ?? '—'}
-                    {' / '}
-                    {ws ? ws.zone || '—' : '…'}
-                  </span>
-                </p>
-              </div>
-              {logoutButton}
-            </div>
-            {ws && (
-              <label
-                className="flex items-center gap-1.5 rounded-md border border-sidebar-border bg-sidebar-accent/30 py-0.5 pl-2 text-xs"
-                title="Workstation attiva (configurations.DefaultWorkstationId)"
-              >
-                <Radio className="size-3.5 shrink-0 text-muted-foreground" />
-                <select
-                  value={ws.workstationId ?? ''}
-                  onChange={(e) => pickWorkstation(Number(e.target.value))}
-                  className="min-w-0 flex-1 truncate border-0 bg-transparent py-1 pr-6 pl-0 text-xs font-medium"
-                  aria-label="Workstation attiva"
-                >
-                  {!ws.workstation && <option value="">Nessuna workstation</option>}
-                  {ws.list.map((w) => (
-                    <option key={w.w_id} value={w.w_id} disabled={w.w_active === false}>
-                      {w.w_id} · {w.w_description || 'Workstation'}
-                      {w.w_active === false ? ' (non attiva)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {wsError && <p className="text-[11px] leading-tight text-red-600">{wsError}</p>}
-          </div>
+          {userBlock}
         </div>
 
         {/* Barra compatta (icone) */}

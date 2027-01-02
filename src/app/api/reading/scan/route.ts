@@ -1,160 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { pool } from '@/lib/db';
 
+/**
+ * Registra gli EPC letti nella sessione (inventory_items_temp, int_id = username).
+ * Con checklist (tipi 2 e 3) gli attesi sono già presenti come "lost" da /api/reading/start: letti diventano
+ * "expected", gli altri "unexpected". Senza checklist (tipo 4) è "expected" un EPC presente in items.
+ * Gli EPC già registrati non cambiano.
+ */
 export async function POST(req: NextRequest) {
+  const { username, epcs, type } = await req.json();
+  if (!username || !Array.isArray(epcs) || ![2, 3, 4].includes(Number(type))) {
+    return NextResponse.json({ error: 'username, epcs e type richiesti' }, { status: 400 });
+  }
+  const client = await pool.connect();
   try {
-    const { username, epc, type, checklist_id } = await req.json();
-
-    if (!username || !epc || !type) {
-      return NextResponse.json({ error: 'username, epc e type richiesti' }, { status: 400 });
-    }
-
-    const t = Number(type);
-
-    if (t === 4) {
-      // Type 4 – No Checklist
-      // Skip if already scanned (not lost)
-      const existing = await query(
-        'SELECT 1 FROM inventory_items_temp WHERE int_id = $1 AND int_epc = $2 AND inv_lost = false',
-        [username, epc]
-      );
-      if (existing.rowCount && existing.rowCount > 0) {
-        return NextResponse.json({ status: 'duplicate' });
-      }
-
-      // Check if EPC exists in Items table
-      const itemRes = await query('SELECT 1 FROM items WHERE item_id = $1', [epc]);
-      const isKnown = (itemRes.rowCount ?? 0) > 0;
-
-      await query(
-        `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
-         VALUES ($1, $2, $3, $4, false)`,
-        [username, epc, isKnown, !isKnown]
-      );
-      return NextResponse.json({ status: isKnown ? 'expected' : 'unexpected' });
-
-    } else if (t === 3) {
-      // Type 3 – Checklist EPC
-      // Check if EPC is already in temp for this user (was pre-loaded as lost or already scanned)
-      const existing = await query(
-        'SELECT int_epc, inv_lost FROM inventory_items_temp WHERE int_id = $1 AND int_epc = $2',
-        [username, epc]
-      );
-
-      if (existing.rowCount && existing.rowCount > 0) {
-        const row = existing.rows[0];
-        if (!row.inv_lost) {
-          // Already scanned and confirmed → duplicate
-          return NextResponse.json({ status: 'duplicate' });
-        }
-        // Was pre-loaded as lost → now found → mark expected
-        await query(
-          `UPDATE inventory_items_temp
-           SET inv_expected = true, inv_lost = false
-           WHERE int_id = $1 AND int_epc = $2`,
-          [username, epc]
-        );
-        return NextResponse.json({ status: 'expected' });
-      } else {
-        // Not in checklist → unexpected
-        await query(
-          `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
-           VALUES ($1, $2, false, true, false)`,
-          [username, epc]
-        );
-        return NextResponse.json({ status: 'unexpected' });
-      }
-
-    } else if (t === 2) {
-      // Type 2 – Checklist SKU
-      // Skip if already scanned (not lost)
-      const alreadyScanned = await query(
-        'SELECT 1 FROM inventory_items_temp WHERE int_id = $1 AND int_epc = $2 AND inv_lost = false',
-        [username, epc]
-      );
-      if (alreadyScanned.rowCount && alreadyScanned.rowCount > 0) {
-        return NextResponse.json({ status: 'duplicate' });
-      }
-
-      // Get product for this EPC
-      const itemRes = await query(
-        'SELECT item_product_id FROM items WHERE item_id = $1',
-        [epc]
-      );
-
-      if (!itemRes.rowCount || itemRes.rowCount === 0) {
-        // EPC not in Items at all → unexpected
-        await query(
-          `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
-           VALUES ($1, $2, false, true, false)`,
-          [username, epc]
-        );
-        return NextResponse.json({ status: 'unexpected' });
-      }
-
-      const productId = itemRes.rows[0].item_product_id;
-
-      // Check if product is in checklist
-      const inChecklist = await query(
-        'SELECT 1 FROM checklist_products WHERE ckp_chl_id = $1 AND ckp_product_id = $2',
-        [checklist_id, productId]
-      );
-
-      if (inChecklist.rowCount && inChecklist.rowCount > 0) {
-        // Product in checklist → find a lost row for this product and mark expected
-        const lostRow = await query(
-          `SELECT t.int_epc FROM inventory_items_temp t
-           JOIN items i ON i.item_id = t.int_epc
-           WHERE t.int_id = $1 AND t.inv_lost = true AND i.item_product_id = $2
-           LIMIT 1`,
-          [username, productId]
-        );
-
-        if (lostRow.rowCount && lostRow.rowCount > 0) {
-          // Mark the pre-loaded lost item as expected (could be same EPC or different)
-          const lostEpc = lostRow.rows[0].int_epc;
-          if (lostEpc === epc) {
-            await query(
-              `UPDATE inventory_items_temp
-               SET inv_expected = true, inv_lost = false
-               WHERE int_id = $1 AND int_epc = $2`,
-              [username, epc]
-            );
-          } else {
-            // Remove the generic lost placeholder and insert the real scanned EPC
-            await query(
-              'DELETE FROM inventory_items_temp WHERE int_id = $1 AND int_epc = $2',
-              [username, lostEpc]
-            );
-            await query(
-              `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
-               VALUES ($1, $2, true, false, false)`,
-              [username, epc]
-            );
-          }
-        } else {
-          // All expected qty already met → this extra one is unexpected
-          await query(
-            `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
-             VALUES ($1, $2, false, true, false)`,
-            [username, epc]
-          );
-        }
-        return NextResponse.json({ status: 'expected' });
-      } else {
-        // Product not in checklist → unexpected
-        await query(
-          `INSERT INTO inventory_items_temp (int_id, int_epc, inv_expected, inv_unexpected, inv_lost)
-           VALUES ($1, $2, false, true, false)`,
-          [username, epc]
-        );
-        return NextResponse.json({ status: 'unexpected' });
-      }
-    }
-
-    return NextResponse.json({ error: 'Tipo non valido' }, { status: 400 });
+    await client.query('BEGIN');
+    await client.query(
+      `UPDATE inventory_items_temp SET inv_expected = true, inv_lost = false
+       WHERE int_id = $1::varchar AND int_epc = ANY($2::text[]) AND inv_lost = true`,
+      [username, epcs]
+    );
+    await client.query(
+      `INSERT INTO inventory_items_temp (int_id, int_inv_id, int_epc, inv_expected, inv_unexpected, inv_lost)
+       SELECT $1::varchar, 0, r.epc, r.known, NOT r.known, false
+       FROM (
+         SELECT e.epc, ($3::int = 4 AND EXISTS (SELECT 1 FROM items i WHERE i.item_id = e.epc)) AS known
+         FROM (SELECT DISTINCT unnest($2::text[]) AS epc) e
+       ) r
+       WHERE NOT EXISTS (SELECT 1 FROM inventory_items_temp t WHERE t.int_id = $1::varchar AND t.int_epc = r.epc)`,
+      [username, epcs, Number(type)]
+    );
+    await client.query('COMMIT');
+    return NextResponse.json({ success: true });
   } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('Error processing scan:', error);
     return NextResponse.json({ error: error.message || 'Errore elaborazione lettura' }, { status: 500 });
+  } finally {
+    client.release();
   }
 }
